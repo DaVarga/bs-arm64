@@ -70,9 +70,10 @@ A `BS_ARM64_PROTON` build has its own Proton, Wine and DXVK trees and output
 (`deps/<tag>/`, `obj-<tag>/`, `out-<tag>/`); the toolchain and the other sources are shared.
 
 `./build.sh package` checks that every DLL is pure ARM64 (and `steam_api64.dll` below 350 KB), then
-writes `dist/bs-arm64-<version>-<PROTON_TAG>.tar.gz` plus its `.sha256`, and adds the build's
-`PROTON_TAGS` to `dist/bs-arm64-manifest.json`, pointing each at that tarball. Packaging the other
-pin sets of the same version adds theirs; a Proton version can only be in one pin set.
+writes `dist/bs-arm64-<version>-<PROTON_TAG>.tar.gz` plus its `.sha256`, and writes
+`dist/bs-arm64-manifest.json` from every pin set (`versions.env` and `proton/*.env`), pointing each
+pin set's `PROTON_TAGS` at its tarball. So the manifest also names tarballs you have not packaged
+yet: package every pin set before a release. A Proton version can only be in one pin set.
 `PROTON_TAGS` must include `PROTON_TAG`. The tarball's `versions.env` holds that build's pins, so
 its installer accepts only the Proton versions it serves. BSManager 1.6.0-frame.5 and older don't read
 `protonVersions`; they only find a tarball named after the user's own Proton version. The tarball holds the DLLs,

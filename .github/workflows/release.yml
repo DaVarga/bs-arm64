@@ -36,11 +36,11 @@ jobs:
           path: deps
           key: deps-${{ runner.arch }}-${{ hashFiles('versions.env', 'proton/**', 'patches/**', 'build.sh') }}
 
-      # Default pins, then each proton/<tag>.env; packaging adds each tarball to the manifest
+      # Default pins, then each proton/<tag>.env; the manifest lists every pin set's tarball
       - name: Build
         run: |
           ./build.sh
-          for pins in proton/*.env; do BS_ARM64_PROTON=$(basename "$pins" .env) ./build.sh; done
+          for pins in proton/*.env; do [ -f "$pins" ] || continue; BS_ARM64_PROTON=$(basename "$pins" .env) ./build.sh; done
 
       - name: Package
         env:
@@ -48,7 +48,7 @@ jobs:
           BS_ARM64_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           ./build.sh package
-          for pins in proton/*.env; do BS_ARM64_PROTON=$(basename "$pins" .env) ./build.sh package; done
+          for pins in proton/*.env; do [ -f "$pins" ] || continue; BS_ARM64_PROTON=$(basename "$pins" .env) ./build.sh package; done
 
       - name: Check installer and package contents
         run: |
