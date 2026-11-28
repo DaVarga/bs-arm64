@@ -1,6 +1,8 @@
 deps/
 obj/
+obj-*/
 out/
+out-*/
 __pycache__/
 *.binlog
 dist/

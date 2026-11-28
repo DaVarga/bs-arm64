@@ -1,4 +1,5 @@
-# Build the ARM64 DLLs and publish them as a GitHub release.
+# Build the ARM64 DLLs, once per pin set (versions.env, proton/*.env), and publish them as one
+# GitHub release: a tarball per pin set plus one bs-arm64-manifest.json.
 #   push a tag v*        -> build, package, create the release with the tarball
 #   run manually         -> build and package only (tarball as a workflow artifact)
 name: release
@@ -16,7 +17,7 @@ jobs:
     # build.sh cross-compiles and works on either arch; set the BS_ARM64_RUNNER repository
     # variable to ubuntu-24.04 if Arm runners aren't available for this repository.
     runs-on: ${{ vars.BS_ARM64_RUNNER || 'ubuntu-24.04-arm' }}
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,16 +34,21 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: deps
-          key: deps-${{ runner.arch }}-${{ hashFiles('versions.env', 'patches/**', 'build.sh') }}
+          key: deps-${{ runner.arch }}-${{ hashFiles('versions.env', 'proton/**', 'patches/**', 'build.sh') }}
 
+      # Default pins, then each proton/<tag>.env; packaging adds each tarball to the manifest
       - name: Build
-        run: ./build.sh
+        run: |
+          ./build.sh
+          for pins in proton/*.env; do BS_ARM64_PROTON=$(basename "$pins" .env) ./build.sh; done
 
       - name: Package
+        env:
+          BS_ARM64_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          BS_ARM64_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          BS_ARM64_VERSION=${{ github.ref_type == 'tag' && github.ref_name || '' }} \
-          BS_ARM64_REPO_URL=${{ github.server_url }}/${{ github.repository }} \
-            ./build.sh package
+          ./build.sh package
+          for pins in proton/*.env; do BS_ARM64_PROTON=$(basename "$pins" .env) ./build.sh package; done
 
       - name: Check installer and package contents
         run: |
@@ -70,6 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           source versions.env
+          proton_tags=$(python3 -c 'import json; print(", ".join(json.load(open("dist/bs-arm64-manifest.json"))["protonVersions"]))')
           gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.tar.gz.sha256 dist/bs-arm64-manifest.json \
-            --verify-tag --title "$GITHUB_REF_NAME (${PROTON_TAGS// /, }, Beat Saber ${BS_VERSIONS%% *}–${BS_VERSIONS##* })" \
+            --verify-tag --title "$GITHUB_REF_NAME ($proton_tags, Beat Saber ${BS_VERSIONS%% *}–${BS_VERSIONS##* })" \
             --notes-file dist/RELEASE_NOTES.md

@@ -55,14 +55,26 @@ is used. The runtime build uses `--enable-archs=aarch64` on either Linux host ar
 
 ## Releases
 
-A release is **one build** of the DLLs, built against one Proton version (`PROTON_TAG`), and works
-with one or more Proton versions (`PROTON_TAGS`). Only versions tested on the Steam Frame go into
-`PROTON_TAGS`.
+A release has **one build** of the DLLs per pin set. Each build is built against one Proton version
+(`PROTON_TAG`) and works with one or more Proton versions (`PROTON_TAGS`). Only versions tested on
+the Steam Frame go into `PROTON_TAGS`. The default pin set is `versions.env`; each
+`proton/<tag>.env` is another one, whose lines replace those of `versions.env`
+(see [Keeping in sync with Proton](#keeping-in-sync-with-proton)):
+
+```sh
+./build.sh && ./build.sh package                                              # versions.env
+BS_ARM64_PROTON=proton-11.0-3 ./build.sh && BS_ARM64_PROTON=proton-11.0-3 ./build.sh package
+```
+
+A `BS_ARM64_PROTON` build has its own Proton, Wine and DXVK trees and output
+(`deps/<tag>/`, `obj-<tag>/`, `out-<tag>/`); the toolchain and the other sources are shared.
 
 `./build.sh package` checks that every DLL is pure ARM64 (and `steam_api64.dll` below 350 KB), then
-writes `dist/bs-arm64-<version>-<PROTON_TAG>.tar.gz` plus its `.sha256` and
-`dist/bs-arm64-manifest.json`, whose `protonVersions` points every tested Proton version at that
-tarball. `PROTON_TAGS` must include `PROTON_TAG`. BSManager 1.6.0-frame.5 and older don't read
+writes `dist/bs-arm64-<version>-<PROTON_TAG>.tar.gz` plus its `.sha256`, and adds the build's
+`PROTON_TAGS` to `dist/bs-arm64-manifest.json`, pointing each at that tarball. Packaging the other
+pin sets of the same version adds theirs; a Proton version can only be in one pin set.
+`PROTON_TAGS` must include `PROTON_TAG`. The tarball's `versions.env` holds that build's pins, so
+its installer accepts only the Proton versions it serves. BSManager 1.6.0-frame.5 and older don't read
 `protonVersions`; they only find a tarball named after the user's own Proton version. The tarball holds the DLLs,
 the installer (`bs-arm64.sh`, `bs_arm64/`, `VERSION`) with `versions.env`, the docs, `SHA256SUMS`, the upstream licenses in
 `licenses/`, and `SOURCES.md`, which names the exact upstream sources (the LGPL source offer). The
@@ -79,7 +91,8 @@ and mod support only for those BSIPA versions:
   "proton": "proton-11.0-2c",
   "protonVersions": {
     "proton-11.0-2c": {"artifact": "bs-arm64-v0.3.2-proton-11.0-2c.tar.gz"},
-    "proton-11.0-2e": {"artifact": "bs-arm64-v0.3.2-proton-11.0-2c.tar.gz"}
+    "proton-11.0-2e": {"artifact": "bs-arm64-v0.3.2-proton-11.0-2c.tar.gz"},
+    "proton-11.0-3": {"artifact": "bs-arm64-v0.3.2-proton-11.0-3.tar.gz"}
   },
   "unityVersions": ["6000.0.40f1"],
   "bsVersions": ["1.40.9", "1.40.10", "…", "1.44.1"],
@@ -89,8 +102,8 @@ and mod support only for those BSIPA versions:
 
 | Field | Meaning |
 |---|---|
-| `proton` | The Proton version the DLLs are built against (`PROTON_TAG`). Kept for older BSManager versions. |
-| `protonVersions` | The Proton versions the release works with (`PROTON_TAGS`, each tested on the Steam Frame), and for each the release asset to install (`artifact`). Read by BSManager after 1.6.0-frame.5 to pick the tarball. |
+| `proton` | The Proton version the default build (`versions.env`) is built against (`PROTON_TAG`). Kept for older BSManager versions. |
+| `protonVersions` | The Proton versions the release works with (`PROTON_TAGS` of every pin set, each tested on the Steam Frame), and for each the release asset to install (`artifact`). Read by BSManager after 1.6.0-frame.5 to pick the tarball. |
 | `unityVersions`, `bsVersions`, `bsipaVersions` | The tested Unity engines, Beat Saber and BSIPA versions. |
 
 A Beat Saber or BSIPA version tested after the release can be added without a new build: edit the
@@ -100,9 +113,9 @@ needs a new release.
 
 [.github/workflows/release.yml](../.github/workflows/release.yml) does this on GitHub:
 
-- **Push a tag** `v*` → full build, package, and a GitHub release with the tarball, its checksum and
-  the manifest.
-- **Run it manually** (Actions → release → Run workflow) → build and package only. The tarball is
+- **Push a tag** `v*` → full build of every pin set, package, and a GitHub release with the tarballs,
+  their checksums and the manifest.
+- **Run it manually** (Actions → release → Run workflow) → build and package only. The tarballs are
   attached to the run as an artifact, which is useful as a dry run before tagging.
 
 ```sh
@@ -111,7 +124,7 @@ git tag v0.1.0 && git push origin v0.1.0
 
 It runs on `ubuntu-24.04-arm`. If Arm runners aren't available for the repository, set the repository
 variable `BS_ARM64_RUNNER` to `ubuntu-24.04`. `deps/` is cached, keyed on `versions.env`,
-`patches/` and `build.sh`.
+`proton/`, `patches/` and `build.sh`.
 
 The workflow also runs the installer tests (`python3 -m unittest discover -s tests`) and checks that
 the tarball contains all three private runtime DLLs and the installer.
@@ -141,13 +154,16 @@ between versions. When Steam updates "Proton 11.0 (ARM64)":
    `PROTON_TAG`'s (`git diff proton-11.0-2c proton-11.0-2e -- lsteamclient wineopenxr wine dxvk` in a
    Proton checkout).
 3. If `lsteamclient/` and `wineopenxr/` are unchanged, the build can stay. Test it with the new
-   Proton on the device, then add the tag to `PROTON_TAGS`.
-4. Otherwise set `PROTON_TAG` to the new tag, `WINE_COMMIT` and `DXVK_COMMIT` to its submodule
-   commits (`git -C Proton submodule status`), `PROTON_TAGS` to the new tag alone,
-   `rm -rf deps obj out && ./build.sh`, test, and reinstall.
+   Proton on the device, then add the tag to the `PROTON_TAGS` of that build's pin set.
+4. Otherwise add a pin set `proton/<tag>.env` (like `proton/proton-11.0-3.env`): `PROTON_TAG` the
+   new tag, `WINE_COMMIT` and `DXVK_COMMIT` its submodule commits (`git ls-tree <tag> wine dxvk`),
+   `PROTON_TAGS` the new tag alone. Build it with `BS_ARM64_PROTON=<tag> ./build.sh`, check that the
+   patches still apply (the DXVK and OpenXR loader patches are skipped when they don't), test, and
+   package. The release then serves both the old and the new Proton versions. Drop a pin set once its
+   Proton versions are no longer worth serving.
 
 `PROTON_TAG` is the Proton version the DLLs are built against; `PROTON_TAGS` lists the Proton
-versions the release works with. Only versions tested on the Steam Frame go into `PROTON_TAGS`.
+versions the build works with. Only versions tested on the Steam Frame go into `PROTON_TAGS`.
 
 ## Checks
 

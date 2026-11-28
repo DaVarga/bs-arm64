@@ -3,9 +3,15 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
-## [Unreleased]
+## [0.4.2] – unreleased
 
 ### Added
+- Works with Proton 11.0-3 ([#26](https://github.com/DaVarga/bs-arm64/issues/26)). Proton 11.0-3
+  regenerated wineopenxr and changed lsteamclient, so the release has a second tarball,
+  `bs-arm64-<version>-proton-11.0-3.tar.gz`, built against 11.0-3's Proton, Wine and DXVK
+  (`proton/proton-11.0-3.env`). Proton 11.0-2c and 11.0-2e keep the `proton-11.0-2c` tarball.
+  `bs-arm64-manifest.json` points each Proton version at its tarball, so BSManager picks the right
+  one; each tarball's installer accepts only its own Proton versions.
 - Beat Saber 1.45.1 through 1.45.3 (Unity 6000.3.19f1). The built DLLs don't depend on the Unity engine,
   so one release now covers both engines: `versions.env` lists them (`UNITY_VERSIONS`) with each
   one's player changeset and OpenXR package version, and `install` picks the set for the instance's

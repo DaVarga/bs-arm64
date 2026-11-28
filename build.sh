@@ -19,24 +19,40 @@
 #        (default: all, in that order)
 #        ./build.sh package        release tarball of out/ + installer + licenses into dist/
 #                                  (version: $BS_ARM64_VERSION, else `git describe --tags`)
+#        BS_ARM64_PROTON=<tag> ./build.sh [step...]
+#                                  build against another Proton version: the pins in proton/<tag>.env
+#                                  replace versions.env's; own trees and output (deps/<tag>, obj-<tag>,
+#                                  out-<tag>). dist/bs-arm64-manifest.json lists every pin set's tarball.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
 source "$ROOT/versions.env"
 DEPS=$ROOT/deps
+SRC=$DEPS          # Proton, Wine and DXVK trees of this build's pins
 OUT=$ROOT/out
 OBJ=$ROOT/obj
+PINS_OVERRIDE=
+if [ -n "${BS_ARM64_PROTON:-}" ] && [ "$BS_ARM64_PROTON" != "$PROTON_TAG" ]; then
+    PINS_OVERRIDE=$ROOT/proton/$BS_ARM64_PROTON.env
+    [ -f "$PINS_OVERRIDE" ] || { echo "no pins for $BS_ARM64_PROTON: $PINS_OVERRIDE missing" >&2; exit 1; }
+    source "$PINS_OVERRIDE"
+    [ "$PROTON_TAG" = "$BS_ARM64_PROTON" ] || { echo "$PINS_OVERRIDE must set PROTON_TAG=$BS_ARM64_PROTON" >&2; exit 1; }
+    SRC=$DEPS/$PROTON_TAG
+    OUT=$ROOT/out-$PROTON_TAG
+    OBJ=$ROOT/obj-$PROTON_TAG
+fi
 JOBS=$(nproc)
-mkdir -p "$DEPS" "$OUT" "$OBJ"
+mkdir -p "$DEPS" "$SRC" "$OUT" "$OBJ"
 
 HOST_ARCH=$(uname -m)
 TC=$DEPS/llvm-mingw
 CC=$TC/bin/aarch64-w64-mingw32-clang
 CXX=$TC/bin/aarch64-w64-mingw32-clang++
 DLLTOOL=$TC/bin/aarch64-w64-mingw32-dlltool
-PROTON=$DEPS/proton
-WINE=$DEPS/wine
-WINE_TOOLS=$DEPS/wine-tools
+PROTON=$SRC/proton
+WINE=$SRC/wine
+WINE_TOOLS=$SRC/wine-tools
+DXVK=$SRC/dxvk
 
 log() { printf '\n==> %s\n' "$*"; }
 
@@ -73,10 +89,10 @@ step_fetch() {
     log "sources"
     [ -d "$PROTON/.git" ] || git clone -q --depth 1 --branch "$PROTON_TAG" https://github.com/ValveSoftware/Proton.git "$PROTON"
     git_fetch_commit https://github.com/ValveSoftware/wine.git "$WINE_COMMIT" "$WINE"
-    if [ ! -d "$DEPS/dxvk/.git" ]; then
-        git clone -q https://github.com/ValveSoftware/dxvk.git "$DEPS/dxvk"
-        git -C "$DEPS/dxvk" checkout -q "$DXVK_COMMIT"
-        git -C "$DEPS/dxvk" submodule update -q --init --recursive
+    if [ ! -d "$DXVK/.git" ]; then
+        git clone -q https://github.com/ValveSoftware/dxvk.git "$DXVK"
+        git -C "$DXVK" checkout -q "$DXVK_COMMIT"
+        git -C "$DXVK" submodule update -q --init --recursive
     fi
     [ -d "$DEPS/OpenXR-SDK/.git" ] || git clone -q --depth 1 --branch "$OPENXR_SDK_TAG" https://github.com/KhronosGroup/OpenXR-SDK.git "$DEPS/OpenXR-SDK"
     [ -d "$DEPS/zlib-$ZLIB_VERSION" ] || curl -fsSL "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" | tar xz -C "$DEPS"
@@ -186,7 +202,8 @@ step_wineopenxr() {
     log "wineopenxr_a64.dll"
     local src=$PROTON/wineopenxr o=$OBJ/wineopenxr flags
     mkdir -p "$o"
-    flags="$(wine_pe_flags "$src") -DWINE_NO_LONG_TYPES"
+    # EXTRADEFS of Proton's own build (-DWINE_NO_LONG_TYPES up to 11.0-2)
+    flags="$(wine_pe_flags "$src") $(sed -n 's/^EXTRADEFS *= *//p' "$src/Makefile.in")"
     for f in openxr_loader.c loader_thunks.c; do
         # shellcheck disable=SC2086
         $CC -c $flags "$src/$f" -o "$o/$f.o"
@@ -247,7 +264,7 @@ EOF
 
 step_dxvk() {
     log "DXVK (dxgi.dll, d3d11.dll)"
-    local src=$DEPS/dxvk b=$OBJ/dxvk
+    local src=$DXVK b=$OBJ/dxvk
     git -C "$src" apply --check "$ROOT/patches/dxvk/0001-libcxx-missing-includes.patch" 2>/dev/null &&
         git -C "$src" apply "$ROOT/patches/dxvk/0001-libcxx-missing-includes.patch"
     git -C "$src/subprojects/dxbc-spirv" apply --check "$ROOT/patches/dxvk/0002-dxbc-spirv-missing-include.patch" 2>/dev/null &&
@@ -364,7 +381,21 @@ PY
     rm -rf "${stage:?}" "$dist/$name.tar.gz" "$dist/$name.tar.gz.sha256"
     mkdir -p "$stage/licenses"
     for f in "${RELEASE_DLLS[@]}"; do cp "$OUT/$f" "$stage/"; done
-    cp "$ROOT/install/bs-arm64.sh" "$ROOT/versions.env" "$ROOT/LICENSE" "$ROOT/README.md" "$stage/"
+    cp "$ROOT/install/bs-arm64.sh" "$ROOT/LICENSE" "$ROOT/README.md" "$stage/"
+    # This build's pins: versions.env, with the lines proton/<tag>.env sets replaced by that file,
+    # so the installer accepts only the Proton versions this tarball serves (PROTON_TAGS).
+    python3 - "$ROOT/versions.env" ${PINS_OVERRIDE:+"$PINS_OVERRIDE"} > "$stage/versions.env" <<'PY'
+import re, sys
+from pathlib import Path
+base = Path(sys.argv[1]).read_text()
+if len(sys.argv) > 2:
+    override = Path(sys.argv[2]).read_text()
+    keys = set(re.findall(r'^([A-Z0-9_]+)=', override, re.M))
+    base = ''.join(line for line in base.splitlines(True)
+                   if not (m := re.match(r'([A-Z0-9_]+)=', line)) or m.group(1) not in keys)
+    base += f'\n# Pins of this build (proton/{Path(sys.argv[2]).name})\n' + override
+sys.stdout.write(base)
+PY
     # The installer (install/bs_arm64, standard library only); VERSION is what `--version` prints
     cp -r "$ROOT/install/bs_arm64" "$stage/"
     rm -rf "$stage/bs_arm64/__pycache__"
@@ -378,9 +409,9 @@ PY
     cp "$WINE/LICENSE" "$l/Wine-LICENSE"
     cp "$WINE/COPYING.LIB" "$l/Wine-COPYING.LIB"
     cp "$WINE/libs/musl/COPYRIGHT" "$l/musl-COPYRIGHT"
-    cp "$DEPS/dxvk/LICENSE" "$l/DXVK-LICENSE"
-    cp "$DEPS/dxvk/subprojects/dxbc-spirv/LICENSE" "$l/dxbc-spirv-LICENSE"
-    cp "$DEPS/dxvk/subprojects/libdisplay-info/LICENSE" "$l/libdisplay-info-LICENSE"
+    cp "$DXVK/LICENSE" "$l/DXVK-LICENSE"
+    cp "$DXVK/subprojects/dxbc-spirv/LICENSE" "$l/dxbc-spirv-LICENSE"
+    cp "$DXVK/subprojects/libdisplay-info/LICENSE" "$l/libdisplay-info-LICENSE"
     cp "$DEPS/OpenXR-SDK/LICENSE" "$l/OpenXR-SDK-LICENSE"
     cp "$DEPS/zlib-$ZLIB_VERSION/LICENSE" "$l/zlib-LICENSE"
     cp "$DEPS/mono-LICENSE" "$l/Mono-LICENSE"
@@ -420,19 +451,35 @@ EOF
     tar -C "$dist" --owner=0 --group=0 --numeric-owner --sort=name -czf "$dist/$name.tar.gz" "$name"
     (cd "$dist" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 
-    # Read by BSManager: which Proton and Beat Saber versions this release was tested with
-    python3 - "$version" "$PROTON_TAG" "$PROTON_TAGS" "$UNITY_VERSIONS" "$BS_VERSIONS" "$BSIPA_VERSIONS" > "$dist/bs-arm64-manifest.json" <<'PY'
-import json, sys
-version, proton, proton_versions, unity, bs, bsipa = sys.argv[1:]
-# One build: every Proton version it works with installs the tarball named after PROTON_TAG
-artifacts = {tag: {"artifact": f"bs-arm64-{version}-{proton}.tar.gz"} for tag in proton_versions.split()}
-print(json.dumps({"version": version, "proton": proton, "protonVersions": artifacts,
-                  "unityVersions": unity.split(), "bsVersions": bs.split(), "bsipaVersions": bsipa.split()},
-                 indent=2))
-PY
+    # Read by BSManager: which Proton and Beat Saber versions this release was tested with, and the
+    # tarball for each Proton version. Written whole from every pin set (versions.env and
+    # proton/*.env), so it is the same whichever build is packaged, and in any order.
     local proton_list
-    proton_list=$(printf '`%s`, ' $PROTON_TAGS)
-    proton_list=${proton_list%, }
+    proton_list=$(python3 - "$ROOT" "$dist/bs-arm64-manifest.json" "$version" \
+                  "$UNITY_VERSIONS" "$BS_VERSIONS" "$BSIPA_VERSIONS" <<'PY'
+import json, re, sys
+from pathlib import Path
+root, path, version, unity, bs, bsipa = sys.argv[1:]
+
+def pins(file):
+    return {key: value.strip('"') for key, value in re.findall(r'^([A-Z0-9_]+)=(.*)$', file.read_text(), re.M)}
+
+default = pins(Path(root, "versions.env"))
+versions = {}
+for file in [Path(root, "versions.env"), *sorted(Path(root, "proton").glob("*.env"))]:
+    env = pins(file)
+    artifact = f"bs-arm64-{version}-{env['PROTON_TAG']}.tar.gz"
+    for tag in (env.get("PROTON_TAGS") or env["PROTON_TAG"]).split():
+        if tag in versions:
+            sys.exit(f"{file}: {tag} is already served by {versions[tag]['artifact']}")
+        versions[tag] = {"artifact": artifact}
+# "proton": the default build's Proton version (read by older BSManager versions)
+Path(path).write_text(json.dumps({"version": version, "proton": default["PROTON_TAG"],
+                                  "protonVersions": versions, "unityVersions": unity.split(),
+                                  "bsVersions": bs.split(), "bsipaVersions": bsipa.split()}, indent=2) + "\n")
+print(", ".join(f"`{tag}` ({entry['artifact']})" for tag, entry in versions.items()))
+PY
+)
 
     cat > "$dist/RELEASE_NOTES.md" <<EOF
 Runs Beat Saber **$bs_range** as a native Windows ARM64 program under ARM64 Proton (tested on the
@@ -464,8 +511,10 @@ Easiest: the **ARM64 tab** of the Steam Frame BSManager fork
 
 Work on a **copy** of your instance (BSManager can duplicate instances).
 
+Download the tarball for your Proton version (above), then:
+
 \`\`\`sh
-tar xf $name.tar.gz && cd $name
+tar xf $name.tar.gz && cd $name   # e.g. the one for ${PROTON_TAGS// /, }
 ./bs-arm64.sh install ~/.local/share/BSManager/BSInstances/<copy>   # also downloads the Unity player etc.
 ./bs-arm64.sh launch  ~/.local/share/BSManager/BSInstances/<copy>
 ./bs-arm64.sh uninstall ~/.local/share/BSManager/BSInstances/<copy> # restores the x64 files

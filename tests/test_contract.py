@@ -128,6 +128,50 @@ class JsonTests(ReleaseFixture):
         self.assertEqual(lines[-1]["code"], "NOT_INSTALLED")
 
 
+class ProtonBuildTests(ReleaseFixture):
+    """A release has one tarball per pin set (versions.env, proton/<tag>.env). Each tarball's
+    versions.env lists only the Proton versions it serves, so its installer refuses the others."""
+
+    def use_pins(self, override: str) -> None:
+        # As build.sh package writes it: the override's lines replace versions.env's
+        text = (ROOT / "proton" / override).read_text()
+        keys = {line.split("=", 1)[0] for line in text.splitlines() if "=" in line and not line.startswith("#")}
+        base = [line for line in (ROOT / "versions.env").read_text().splitlines()
+                if line.startswith("#") or line.split("=", 1)[0] not in keys]
+        (self.release / "versions.env").write_text("\n".join(base) + "\n" + text)
+
+    def tags(self, path) -> list[str]:
+        env = dict(line.split("=", 1) for line in path.read_text().splitlines()
+                   if "=" in line and not line.startswith("#"))
+        self.assertIn(env["PROTON_TAG"].strip('"'), env["PROTON_TAGS"].strip('"').split())
+        return env["PROTON_TAGS"].strip('"').split()
+
+    def test_pin_sets_serve_disjoint_proton_versions(self):
+        served = self.tags(ROOT / "versions.env")
+        for path in sorted((ROOT / "proton").glob("*.env")):
+            tags = self.tags(path)
+            self.assertIn(path.stem, tags)
+            self.assertFalse(set(tags) & set(served), path)
+            served += tags
+
+    def test_each_tarball_accepts_only_its_own_proton_versions(self):
+        args = [self.quote(self.instance), "--prefix", self.quote(self.prefix), "--proton", self.quote(self.proton),
+                "--json"]
+        default_tags = self.tags(ROOT / "versions.env")
+        for path in sorted((ROOT / "proton").glob("*.env")):
+            self.use_pins(path.name)
+            for tag in default_tags:
+                self.set_proton(tag)
+                lines = self.json_lines(self.bsmanager("install", *args, success=False))
+                self.assertEqual(lines[-1]["code"], "PROTON_UNTESTED")
+            self.set_proton(path.stem)
+            self.bsmanager("install", *args)
+            self.assertTrue(self.json_lines(self.bsmanager("status", *args))[-1]["ready"])
+            # Steam went back to an older Proton: launch needs a reinstall with that one's tarball
+            self.set_proton(default_tags[0])
+            self.assertFalse(self.json_lines(self.bsmanager("status", *args))[-1]["ready"])
+
+
 class DoctorTests(ReleaseFixture):
     def test_report(self):
         self.bsmanager("install", self.quote(self.instance), "--prefix", self.quote(self.prefix),
