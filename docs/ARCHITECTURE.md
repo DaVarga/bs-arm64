@@ -70,7 +70,7 @@ The package version depends on the engine. On Unity 6000.0.40f1 it is 1.14.3, th
 ships. On Unity 6000.3.19f1 the game ships 1.17.1, but Unity dropped the UWP ARM64 build after
 1.16.1 and has no other Windows ARM64 build. There, 1.16.1's native DLL runs with the game's 1.17.1
 managed code, which works as long as the interface between the two didn't change in between (tested
-on the Frame with 1.45.2 and 1.45.3). If OpenXR misbehaves on those versions only, look here first.
+on the Frame with 1.45.1 through 1.46.0). If OpenXR misbehaves on those versions only, look here first.
 
 **openxr_loader.dll.** Khronos publishes no desktop ARM64 loader, so we build 1.1.45 (the game's
 version) with llvm-mingw. [The patch](../patches/openxr-loader) makes it read
