@@ -273,6 +273,8 @@ step_dxvk() {
         git -C "$src" apply "$ROOT/patches/dxvk/0003-discard-resolved-msaa.patch"
     git -C "$src" apply --check "$ROOT/patches/dxvk/0005-keep-loaded-msaa-targets.patch" 2>/dev/null &&
         git -C "$src" apply "$ROOT/patches/dxvk/0005-keep-loaded-msaa-targets.patch"
+    git -C "$src" apply --check "$ROOT/patches/dxvk/0006-msaa-store-makes-target-valid.patch" 2>/dev/null &&
+        git -C "$src" apply "$ROOT/patches/dxvk/0006-msaa-store-makes-target-valid.patch"
     cat > "$OBJ/dxvk-cross-aarch64.txt" <<EOF
 [binaries]
 c = '$CC'
@@ -492,7 +494,7 @@ Steam Frame) instead of emulating the x64 build with FEX.
 | Proton | Steam's "Proton 11.0 (ARM64)", tested versions only: $proton_list |
 | Beat Saber | **$bs_range** (Unity ${UNITY_VERSIONS// /, }), e.g. a BSManager instance; the installer refuses other Unity engines |
 | VR | SteamVR (OpenXR) |
-| Mods | 1.41.1–1.44.1: BSIPA 4.3.7 with Harmony mods (tested: SiraUtil, BSML, SongCore, BS Utils, CustomSabersLite, HitScoreVisualizer). BeatMods has no mods for 1.40.9–1.40.13, and none yet for 1.45.1–1.45.3. |
+| Mods | 1.41.1–1.44.1: BSIPA 4.3.7 with Harmony mods (tested: SiraUtil, BSML, SongCore, BS Utils, CustomSabersLite, HitScoreVisualizer). BeatMods has no mods for 1.40.9–1.40.13, and none yet for 1.44.2–1.46.0; BSIPA itself loads on all of them. |
 
 Check your Proton version before installing; it must print one of these (with an \`-arm64\` suffix):
 

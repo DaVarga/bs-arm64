@@ -1,0 +1,49 @@
+diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
+--- a/src/dxvk/dxvk_context.cpp
++++ b/src/dxvk/dxvk_context.cpp
+@@ -5718,7 +5718,8 @@
+     if (depthTarget.view) {
+       depthStencilFormat = depthTarget.view->info().format;
+ 
+-      if (ops.depthOps.loadOpD == VK_ATTACHMENT_LOAD_OP_LOAD)
++      if (ops.depthOps.loadOpD == VK_ATTACHMENT_LOAD_OP_LOAD
++       || ops.depthOps.loadOpD == VK_ATTACHMENT_LOAD_OP_NONE)
+         keepLoadedMultisampleTarget(*depthTarget.view->image());
+       depthStencilAspects = depthTarget.view->info().aspects;
+       depthStencilWritable = vk::getWritableAspectsForLayout(depthTarget.view->info().layout);
+@@ -5865,6 +5866,16 @@
+       return true;
+     };
+ 
++    // A pass that stores a target makes its contents valid again: a later load reads what this
++    // pass wrote, not what an earlier pass discarded. Unity's URP (Beat Saber 1.44.2 and later)
++    // sometimes renders the scene in two passes, and the second one loads the first one's color.
++    auto stored = [this] (const DxvkImage& image) {
++      auto entry = m_msaaDiscards.find(image.handle());
++
++      if (entry != m_msaaDiscards.end() && entry->second == MsaaDiscard::Discarded)
++        m_msaaDiscards.erase(entry);
++    };
++
+     for (uint32_t i = 0; i < rendering.colorAttachmentCount; i++) {
+       auto& color = m_state.om.renderingInfo.color[i];
+       const auto& target = m_state.om.framebufferInfo.getColorTarget(i);
+@@ -5874,6 +5885,8 @@
+ 
+         if (discard(*target.view->image()))
+           color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
++      } else if (color.imageView && target.view && color.storeOp == VK_ATTACHMENT_STORE_OP_STORE) {
++        stored(*target.view->image());
+       }
+     }
+ 
+@@ -5885,6 +5898,9 @@
+         m_state.om.renderingInfo.depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+       if (rendering.pStencilAttachment)
+         m_state.om.renderingInfo.stencil.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
++    } else if (!resolved && depthTarget.view && rendering.pDepthAttachment
++            && m_state.om.renderingInfo.depth.storeOp == VK_ATTACHMENT_STORE_OP_STORE) {
++      stored(*depthTarget.view->image());
+     }
+   }
+ 

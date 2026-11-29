@@ -2,7 +2,7 @@
 
 ## Starting point
 
-Beat Saber 1.40.9 through 1.44.1 are Unity 6000.0.40f1 games, 1.45.1 through 1.45.3 Unity
+Beat Saber 1.40.9 through 1.45.0 are Unity 6000.0.40f1 games, 1.45.1 through 1.46.0 Unity
 6000.3.19f1 games, all built with the Mono scripting backend for Windows x64. Under Proton 11.0
 (ARM64) the game's x64 code (`UnityPlayer.dll`, Mono's JIT output,
 native plugins) runs through **FEX**, and that translated code takes most of the main thread's time:
@@ -88,8 +88,13 @@ to share D3D11 textures with Vulkan. We build DXVK at Proton's commit for aarch6
 
 [patches/dxvk](../patches/dxvk) adds one optimization for the Frame's tiled GPU: when a multisampled
 pass resolves inside the pass, DXVK no longer stores the multisampled color and depth that nothing
-reads. If a later pass does load one of them (Screen Distortion does), DXVK stores that target again
-from then on. `BS_ARM64_KEEP_MSAA=1` restores DXVK's behavior.
+reads. If a later pass does load one of them while it is discarded (Screen Distortion does), DXVK
+stores that target again from then on. A pass that stores the target makes it valid again, so a
+load after such a pass does not count: Beat Saber 1.44.2 and later (URP) sometimes render the menu
+scene in two passes, the second loading the first one's color. Before 0.5.0 that load switched the
+optimization off for the rest of the session, which cost about 5 ms of GPU time per frame with
+anti-aliasing on (60 Hz instead of 120 Hz in a level). `BS_ARM64_KEEP_MSAA=1` restores DXVK's
+behavior.
 
 ### MonoPosixHelper.dll
 
