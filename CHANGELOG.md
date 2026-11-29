@@ -3,7 +3,10 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
-## [0.4.2] – unreleased
+## [0.5.0] – 2026-11-29
+
+Tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3: every Beat Saber version 1.40.9 through
+1.46.0, without BSIPA to the main menu and with BSIPA through a whole level.
 
 ### Added
 - Works with Proton 11.0-3 ([#26](https://github.com/DaVarga/bs-arm64/issues/26)). Proton 11.0-3
@@ -12,12 +15,25 @@ release notes).
   (`proton/proton-11.0-3.env`). Proton 11.0-2c and 11.0-2e keep the `proton-11.0-2c` tarball.
   `bs-arm64-manifest.json` points each Proton version at its tarball, so BSManager picks the right
   one; each tarball's installer accepts only its own Proton versions.
-- Beat Saber 1.45.1 through 1.45.3 (Unity 6000.3.19f1). The built DLLs don't depend on the Unity engine,
+- Beat Saber 1.44.2, 1.44.3 and 1.45.0 (Unity 6000.0.40f1). The engine was supported already; BSManager
+  now offers these versions too (`BS_VERSIONS`).
+- Beat Saber 1.45.1 through 1.46.0 (Unity 6000.3.19f1). The built DLLs don't depend on the Unity engine,
   so one release now covers both engines: `versions.env` lists them (`UNITY_VERSIONS`) with each
   one's player changeset and OpenXR package version, and `install` picks the set for the instance's
   engine. Versions on Unity 6000.0.40f1 install exactly what they did before.
 - On Unity 6000.3.19f1 the OpenXR plugin is com.unity.xr.openxr 1.16.1, not the 1.17.1 the game
   ships: Unity publishes no ARM64 build after 1.16.1 (see `docs/ARCHITECTURE.md`, OpenXR).
+
+- `install` records the release that installed an instance in `.bs-arm64/release`, and
+  `status --json` reports it as `installedRelease`.
+
+### Fixed
+- Beat Saber 1.44.2 and later (URP) ran a level at 60 Hz instead of 120 Hz with anti-aliasing on.
+  The menu sometimes renders the scene in two passes; DXVK took the second pass's load for a read
+  of discarded data and stored the multisampled color and depth every frame from then on (about
+  5 ms of GPU time). DXVK now sees that the first pass stored the target
+  (`patches/dxvk/0006-msaa-store-makes-target-valid.patch`): 10.2 ms to 6.4 ms GPU time on 1.44.2,
+  11.5 ms to 6.6 ms on 1.46.0. Older versions are unchanged (4.7 ms on 1.44.1).
 
 ### Changed
 - `fetch <instance>` fetches for the instance's engine; `fetch` without one fetches for every

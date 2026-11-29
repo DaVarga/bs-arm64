@@ -9,8 +9,8 @@ SteamOS) and needs only `python3`, which ships with SteamOS. It also needs:
 
 - an **instance**: the folder of a Beat Saber install, the one that contains `Beat Saber.exe` and
   `Beat Saber_Data/`, e.g. `~/.local/share/BSManager/BSInstances/1.44.1`. The commands below take it
-  as `<instance>`. It must be a game version on **Unity 6000.0.40f1** (1.40.9 through 1.44.1) or
-  **Unity 6000.3.19f1** (1.45.1 through 1.45.3); `install` reads the engine from
+  as `<instance>`. It must be a game version on **Unity 6000.0.40f1** (1.40.9 through 1.45.0) or
+  **Unity 6000.3.19f1** (1.45.1 through 1.46.0); `install` reads the engine from
   `Beat Saber_Data/globalgamemanagers`, uses that engine's ARM64 player and OpenXR plugin, and
   refuses other engines before changing anything.
 - **Proton 11.0 (ARM64)**, the exact version the DLLs were built for
@@ -59,7 +59,7 @@ A package is for one Unity engine, so `fetch` needs the instance with these opti
 which package this is.
 
 Use the **Windows Mono support package for the instance's Unity engine** (6000.0.40f1 for Beat Saber
-1.40.9 through 1.44.1, 6000.3.19f1 for 1.45.1 through 1.45.3; `UNITY_VERSIONS` in `versions.env`). Keep
+1.40.9 through 1.45.0, 6000.3.19f1 for 1.45.1 through 1.46.0; `UNITY_VERSIONS` in `versions.env`). Keep
 the `.pkg` packed; the installer extracts only the required ARM64 player files into the usual cache.
 Existing cached files are reused even when `--unity-src` is supplied.
 Use `--openxr-src PATH_OR_URL` to supply the separate Unity OpenXR `.tgz` package, matching that

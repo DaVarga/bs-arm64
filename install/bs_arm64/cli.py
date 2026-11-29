@@ -17,7 +17,7 @@ from .pins import Engine
 from .report import doctor, status
 
 DESCRIPTION = """\
-Turn a Beat Saber install (1.40.9-1.45.3, Unity 6000.0.40f1 or 6000.3.19f1) into a native ARM64 build
+Turn a Beat Saber install (1.40.9-1.46.0, Unity 6000.0.40f1 or 6000.3.19f1) into a native ARM64 build
 and run it on ARM64 Proton (e.g. the Steam Frame)."""
 
 EPILOG = f"""\
