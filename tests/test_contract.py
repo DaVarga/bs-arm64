@@ -184,6 +184,19 @@ class DoctorTests(ReleaseFixture):
         self.assertEqual(report["Instance"]["bs-arm64 installed"], "yes")
         self.assertEqual(report["Instance"]["installed by release"], "v9.9.9")
         self.assertEqual(report["Steam"]["reaper"], "found")
+        self.assertEqual(report["Mods"], {"Plugins": "none"})
+
+    def test_mods(self):
+        plugins = self.instance / "Plugins"
+        plugins.mkdir(exist_ok=True)
+        (plugins / "Camera2.dll").write_bytes(
+            b'MZ\x00{\r\n  "id": "Camera2",\r\n  "name": "Camera2",\r\n  "version": "0.6.119"\r\n}\x00')
+        (plugins / "INIParser.manifest").write_text('{"id" : "INIParser", "version" : "2.5.9"}')
+        (plugins / "Other.dll").write_bytes(b"MZ\x00no manifest")
+        (plugins / "BSML.xml").write_text("<doc/>")
+        report = json.loads(self.bsmanager("doctor", self.quote(self.instance), "--prefix", self.quote(self.prefix),
+                                           "--proton", self.quote(self.proton)).stdout)
+        self.assertEqual(report["Mods"], {"Camera2": "0.6.119", "INIParser": "2.5.9", "Other.dll": "unknown version"})
 
     def test_without_instance_and_without_steam(self):
         shutil.rmtree(self.steam)

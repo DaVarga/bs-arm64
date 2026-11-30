@@ -5,6 +5,10 @@ release notes).
 
 ## [0.5.1] – unreleased
 
+### Added
+- `doctor <instance>` lists the installed mods with their versions, read from the BSIPA plugins in
+  the instance's `Plugins` folder.
+
 ### Fixed
 - Foveated rendering lost its sharp centre with mods that add an image effect to the main camera,
   such as Camera2 ([#16](https://github.com/DaVarga/bs-arm64/issues/16)). The game then

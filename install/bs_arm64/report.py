@@ -87,7 +87,34 @@ def doctor(instance: Instance | None, setup: Setup) -> dict[str, dict[str, str]]
             "installed with Proton": instance.read_state("proton-version") or "-",
             "installed by release": instance.read_state("release") or "-",
         }
+        sections["Mods"] = _mods(instance.path / "Plugins") or {"Plugins": "none"}
     return sections
+
+
+_MANIFEST_ID = re.compile(rb'"id"\s*:\s*"([^"]+)"')
+_MANIFEST_VERSION = re.compile(rb'"version"\s*:\s*"([^"]+)"')
+
+
+def _mods(plugins: Path) -> dict[str, str]:
+    """BSIPA plugins: id -> version, from the manifest each plugin DLL embeds as plain JSON
+    (or a .manifest file beside it). A DLL without a readable manifest is listed by file name."""
+    found = {}
+    try:
+        files = sorted(p for p in plugins.iterdir() if p.suffix.lower() in (".dll", ".manifest"))
+    except OSError:
+        return found
+    for file in files:
+        try:
+            data = file.read_bytes()
+        except OSError:
+            continue
+        mod_id = _MANIFEST_ID.search(data)
+        version = _MANIFEST_VERSION.search(data, mod_id.end()) if mod_id else None
+        if mod_id and version:
+            found[mod_id.group(1).decode(errors="replace")] = version.group(1).decode(errors="replace")
+        elif file.suffix.lower() == ".dll":
+            found[file.name] = "unknown version"
+    return found
 
 
 def _yes(value: bool) -> str:
