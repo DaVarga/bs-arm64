@@ -269,6 +269,8 @@ Steam, OpenXR on SteamVR and BSIPA mods.
   Harmony can patch.
 - Release packaging and GitHub workflow; the installer refuses other Proton builds.
 
+[0.5.0]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.0
+[0.4.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.4.1
 [0.4.0]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.4.0
 [0.3.2]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.3.2
 [0.3.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.3.1
