@@ -1,0 +1,50 @@
+diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
+--- a/src/dxvk/dxvk_context.cpp
++++ b/src/dxvk/dxvk_context.cpp
+@@ -5638,6 +5638,32 @@
+   }
+ 
+ 
++  // bs-arm64: SteamOS' foveated rendering layer (fdm_injection) puts its fragment density
++  // map on every pass of eye-buffer size. A pass that draws into one layer of a stereo array
++  // image is not an eye pass but a per-eye copy (Unity's image effect blit, e.g. with the
++  // Camera2 mod); with the density map the driver shades the whole copy at reduced
++  // density, so the already foveated image loses its sharp centre. This struct, first in the
++  // pNext chain, asks the layer to leave the pass alone; the layer removes it again.
++  struct FdmInjectionPassInfo {
++    VkStructureType sType;
++    const void*     pNext;
++    uint32_t        eye;
++    uint8_t         eyePass;
++    uint8_t         skip;
++    uint8_t         reserved;
++    uint8_t         registerSize;
++  };
++
++  static FdmInjectionPassInfo g_fdmSkipPass = { VkStructureType(1000), nullptr, 0u, 0u, 1u, 0u, 0u };
++
++  static bool fdmInjectionEnabled() {
++    // BS_ARM64_FDM_PER_EYE=1 leaves the per-eye passes to the layer, for comparison
++    static const bool enabled = env::getEnvVar("FDM_DEBUG").find("enable") != std::string::npos
++                             && env::getEnvVar("BS_ARM64_FDM_PER_EYE") != "1";
++    return enabled;
++  }
++
++
+   void DxvkContext::renderPassBindFramebuffer(
+     const DxvkFramebufferInfo&  framebufferInfo,
+           DxvkRenderPassOps&    ops) {
+@@ -5770,6 +5796,13 @@
+     renderingInfo.renderArea.extent = VkExtent2D { fbSize.width, fbSize.height };
+     renderingInfo.layerCount = fbSize.layers;
+ 
++    if (fbSize.layers == 1u && framebufferInfo.getColorTarget(0).view != nullptr && fdmInjectionEnabled()) {
++      const auto& colorImage = framebufferInfo.getColorTarget(0).view->image()->info();
++
++      if (colorImage.numLayers > 1u && colorImage.sampleCount == VK_SAMPLE_COUNT_1_BIT)
++        renderingInfo.pNext = &g_fdmSkipPass;
++    }
++
+     if (colorInfoCount) {
+       renderingInfo.colorAttachmentCount = colorInfoCount;
+       renderingInfo.pColorAttachments = m_state.om.renderingInfo.color.data();

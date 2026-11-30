@@ -275,6 +275,8 @@ step_dxvk() {
         git -C "$src" apply "$ROOT/patches/dxvk/0005-keep-loaded-msaa-targets.patch"
     git -C "$src" apply --check "$ROOT/patches/dxvk/0006-msaa-store-makes-target-valid.patch" 2>/dev/null &&
         git -C "$src" apply "$ROOT/patches/dxvk/0006-msaa-store-makes-target-valid.patch"
+    git -C "$src" apply --check "$ROOT/patches/dxvk/0007-fdm-skip-per-eye-copies.patch" 2>/dev/null &&
+        git -C "$src" apply "$ROOT/patches/dxvk/0007-fdm-skip-per-eye-copies.patch"
     cat > "$OBJ/dxvk-cross-aarch64.txt" <<EOF
 [binaries]
 c = '$CC'

@@ -156,3 +156,12 @@ them the layer stays inactive.
 `bs-arm64.sh launch` does the same, following Beat Saber's switch (`FDMEnable` in Steam's
 `localconfig.vdf`); `--foveation` / `--no-foveation` override it. `FDM_DEBUG` also takes a preset:
 `enable,lo`, `enable,med`, `enable,hi` (strongest).
+
+The layer picks passes by size: every pass whose render area matches the OpenXR swapchain gets the
+density map. Mods that put an image effect on the main camera (Camera2) make the game render
+the eyes into an intermediate texture and copy each eye into the swapchain in a single-layer pass.
+With the density map on those copies the driver shades them at reduced density everywhere, so the
+fovea's detail is lost (issue #16). Patch `0007-fdm-skip-per-eye-copies.patch` marks single-layer
+passes into a layer of an array image, while `FDM_DEBUG` enables the layer, with the layer's own
+"skip this pass" struct (sType 1000, read from the layer binary; the layer removes it from the
+chain). The stereo eye pass is not affected. `BS_ARM64_FDM_PER_EYE=1` turns the marking off.

@@ -3,6 +3,17 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
+## [0.5.1] – unreleased
+
+### Fixed
+- Foveated rendering lost its sharp centre with mods that add an image effect to the main camera,
+  such as Camera2 ([#16](https://github.com/DaVarga/bs-arm64/issues/16)). The game then
+  renders the eyes into an intermediate texture and copies each eye into the headset's image in a
+  pass of its own. SteamOS' foveation layer put its density map on those copies as well, and the
+  copies came out at reduced resolution everywhere, gaze point included. DXVK now asks the layer to
+  leave single-eye passes alone (`patches/dxvk/0007-fdm-skip-per-eye-copies.patch`); the eye pass
+  itself is foveated as before. Without such mods nothing changes.
+
 ## [0.5.0] – 2026-11-30
 
 Tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3: every Beat Saber version 1.40.9 through
