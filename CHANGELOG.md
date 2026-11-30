@@ -3,7 +3,7 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
-## [0.5.0] – 2026-11-29
+## [0.5.0] – 2026-11-30
 
 Tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3: every Beat Saber version 1.40.9 through
 1.46.0, without BSIPA to the main menu and with BSIPA through a whole level.
