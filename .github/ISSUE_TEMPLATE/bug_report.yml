@@ -1,0 +1,74 @@
+name: Bug report
+description: The game does not install, start or run as it should
+body:
+  - type: input
+    id: bs-arm64
+    attributes:
+      label: bs-arm64 version
+      description: The release you installed.
+      placeholder: v0.5.0
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Beat Saber version
+      placeholder: 1.44.1
+    validations:
+      required: true
+  - type: input
+    id: proton
+    attributes:
+      label: Proton version
+      description: >-
+        The first line of `~/.local/share/Steam/steamapps/common/Proton 11.0 (ARM64)/version`,
+        or what the installer printed.
+      placeholder: proton-11.0-3
+    validations:
+      required: true
+  - type: dropdown
+    id: installer
+    attributes:
+      label: Installed with
+      options:
+        - BSManager fork (ARM64 tab)
+        - install/bs-arm64.sh
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Installed mods
+      description: >-
+        Mod names and versions, or "none". Say if the problem also happens without mods
+        (ARM64 tab without Mod support, or an empty `Plugins` folder).
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of doctor
+      description: >-
+        `bs-arm64.sh doctor <instance>` prints the versions and the state of the system, Steam,
+        Proton, the Wine prefix and the instance. `<instance>` is the Beat Saber folder, for
+        example `~/.local/share/BSManager/BSInstances/1.44.1-arm64`. `bs-arm64.sh` is in the
+        folder you unpacked the release into; BSManager keeps it in
+        `~/.local/share/BSManager/cache/bs-arm64/bs-arm64-<version>-<proton>/`. Example:
+        `bash ~/.local/share/BSManager/cache/bs-arm64/bs-arm64-v0.5.0-proton-11.0-3/bs-arm64.sh
+        doctor ~/.local/share/BSManager/BSInstances/1.44.1-arm64`
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        Attach what you have: `/tmp/bs-arm64.log` (launch), the game's `Player.log`
+        (`<prefix>/pfx/drive_c/users/steamuser/AppData/LocalLow/Hyperbolic Magnetism/Beat Saber/`),
+        and BSIPA's `Logs/_latest.log` in the game folder.
