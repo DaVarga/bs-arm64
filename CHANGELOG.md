@@ -3,7 +3,7 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
-## [0.5.1] – unreleased
+## [0.5.1] – 2026-12-01
 
 ### Added
 - `doctor <instance>` lists the installed mods with their versions, read from the BSIPA plugins in
@@ -284,6 +284,7 @@ Steam, OpenXR on SteamVR and BSIPA mods.
   Harmony can patch.
 - Release packaging and GitHub workflow; the installer refuses other Proton builds.
 
+[0.5.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.1
 [0.5.0]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.0
 [0.4.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.4.1
 [0.4.0]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.4.0
