@@ -3,6 +3,15 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
+## [0.5.2] – 2026-12-13
+
+### Added
+- Mods with BSIPA 4.3.8 ([#28](https://github.com/DaVarga/bs-arm64/issues/28)). BSIPA 4.3.8 ships
+  MonoMod.Core 1.3.5, which already has the Windows ARM64 ABI, so `install` keeps it and only swaps
+  in the ARM64 Doorstop. `bs-arm64-manifest.json` lists 4.3.8 (`BSIPA_VERSIONS`), so BSManager
+  offers mod support for it. BSIPA 4.3.7 works as before. Tested on the Frame with Beat Saber 1.44.1
+  and Proton 11.0-3.
+
 ## [0.5.1] – 2026-12-01
 
 ### Added
@@ -284,6 +293,7 @@ Steam, OpenXR on SteamVR and BSIPA mods.
   Harmony can patch.
 - Release packaging and GitHub workflow; the installer refuses other Proton builds.
 
+[0.5.2]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.2
 [0.5.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.1
 [0.5.0]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.0
 [0.4.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.4.1
