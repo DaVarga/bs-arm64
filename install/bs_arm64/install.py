@@ -106,7 +106,8 @@ def _install_bsipa_fixes(instance: Instance, setup: Setup) -> None:
     """BSIPA (mod loader) needs two ARM64 fixes; applied only when BSIPA is installed.
     Run install again after (re)installing BSIPA, since IPA.exe copies its x64 files back.
      - Doorstop (winhttp.dll): its x64 build can't load into the ARM64 player.
-     - MonoMod.Core.dll: BSIPA's 1.3.3 has no Windows ARM64 ABI; upstream 1.3.4 fixes it."""
+     - MonoMod.Core.dll: BSIPA 4.3.7's 1.3.3 has no Windows ARM64 ABI; upstream 1.3.4 fixes it.
+       BSIPA 4.3.8 ships 1.3.5, which has it, so that one is kept."""
     if not instance.has_bsipa():
         return
     a, pins = setup.artifacts, setup.pins
@@ -124,12 +125,27 @@ def _install_bsipa_fixes(instance: Instance, setup: Setup) -> None:
         return
     # Only upgrade BSIPA's exact version (or our earlier patched build).
     if not re.search(pins.monomod_core_match.encode(), current):
-        out.warn(f"{core} is not the recognized BSIPA MonoMod.Core 1.3.3; leaving it unchanged")
+        version = _monomod_core_version(current)
+        if version and version >= _version_tuple(pins.monomod_core_version):
+            # BSIPA 4.3.8 and later ship MonoMod.Core 1.3.5, which has the Windows ARM64 ABI.
+            out.log(f"BSIPA's MonoMod.Core {'.'.join(map(str, version))} supports Windows ARM64; keeping it")
+        else:
+            out.warn(f"{core} is not the recognized BSIPA MonoMod.Core 1.3.3; leaving it unchanged")
         return
     if not ours.is_file():
         raise Error(Code.ARTIFACT_MISSING, f"{ours} is missing; run build.sh monomod")
     out.log(f"BSIPA found: upgrading MonoMod.Core to upstream {pins.monomod_core_version}")
     instance.swap_bsipa_file(core, ours)
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.split("."))
+
+
+def _monomod_core_version(dll: bytes) -> tuple[int, ...] | None:
+    """MonoMod.Core's informational version (e.g. b"1.3.5+d798a2d11"); None if not found."""
+    match = re.search(rb"(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.]+)?\+[0-9a-f]{9}", dll)
+    return _version_tuple(match.group(1).decode()) if match else None
 
 
 def _restore_bsipa_files(instance: Instance) -> None:

@@ -93,6 +93,25 @@ class InstallTests(Fixture):
         (self.instance / "Beat Saber_Data/globalgamemanagers").unlink()
         self.assertIn("not a Beat Saber folder", self.run_installer("install", success=False))
 
+    def test_newer_monomod_is_kept(self):
+        # BSIPA 4.3.8 ships MonoMod.Core 1.3.5, which already has the Windows ARM64 ABI.
+        bsipa = b"MonoMod.Core 1.3.5+d798a2d11"
+        self.write(self.instance / "winhttp.dll", b"original BSIPA Doorstop")
+        self.write(self.instance / "Libs/MonoMod.Core.dll", bsipa)
+        self.write(self.artifacts / "winhttp.dll", b"ARM64 Doorstop")
+        self.write(self.artifacts / "MonoMod.Core.dll", b"upstream MonoMod.Core " + PINS["MONOMOD_CORE_VERSION"].encode())
+        output = self.run_installer("install", mods=True)
+        self.assertIn("supports Windows ARM64; keeping it", output)
+        self.assertNotIn("leaving it unchanged", output)
+        self.assertEqual((self.instance / "Libs/MonoMod.Core.dll").read_bytes(), bsipa)
+        self.assertEqual((self.instance / "winhttp.dll").read_bytes(), b"ARM64 Doorstop")
+
+    def test_unknown_monomod_is_left_with_warning(self):
+        self.write(self.instance / "winhttp.dll", b"original BSIPA Doorstop")
+        self.write(self.instance / "Libs/MonoMod.Core.dll", b"MonoMod.Core 1.2.0+0123456789")
+        self.write(self.artifacts / "winhttp.dll", b"ARM64 Doorstop")
+        self.assertIn("leaving it unchanged", self.run_installer("install", mods=True))
+
     def test_monomod_upgrade_reinstall_and_restore(self):
         for version in ("1.3.3+aa4a84749", "1.3.3-alpha.dev+aa4a84749"):
             with self.subTest(version=version):

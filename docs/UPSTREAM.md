@@ -5,7 +5,7 @@ reported.
 
 | # | Project | Bug | Our workaround | Status |
 |---|---|---|---|---|
-| 1 | MonoMod / BSIPA | No default ABI for Windows ARM64 | upstream MonoMod.Core 1.3.4 | fixed in MonoMod.Core 1.3.4 ([e8e742c](https://github.com/MonoMod/MonoMod/commit/e8e742c397347bb5a65e9ec4b937f9d0dca6fe1c)); BSIPA 4.3.7 still ships 1.3.3 |
+| 1 | MonoMod / BSIPA | No default ABI for Windows ARM64 | upstream MonoMod.Core 1.3.4 | fixed in MonoMod.Core 1.3.4 ([e8e742c](https://github.com/MonoMod/MonoMod/commit/e8e742c397347bb5a65e9ec4b937f9d0dca6fe1c)); BSIPA 4.3.8 ships 1.3.5, BSIPA 4.3.7 still 1.3.3 |
 | 2 | Wine (msvcrt) | ARM64 `__CxxFrameHandler3` looks up the unadjusted return address → NULL deref on MSVC code | private Wine C++ runtime with the backported fix | fixed in Wine master: [6964eb2](https://github.com/wine-mirror/wine/commit/6964eb2b018a9029b561124269e7ceec5bde8086) ([bug 60399](https://bugs.winehq.org/show_bug.cgi?id=60399)); our pinned Proton predates the fix |
 | 3 | Proton (Wine win32u) | Device callback gets `vkGetDeviceProcAddr`, wineopenxr passes it on as `vkGetInstanceProcAddr` | none shipped (only hit in an experiment) | fixed in Proton experimental/bleeding-edge, not yet in 11.0 stable |
 | 4 | Wine (ntdll, ARM64) | `call_user_mode_callback` saves FPSR over FPCR, so a returning user callback writes the FPSR flags into FPCR: FIZ/AH turn on with FEAT_AFP | `steam_api64.dll` patches the instruction in memory when it loads (0.3.1) | [bug 60453](https://bugs.winehq.org/show_bug.cgi?id=60453); in Wine master and Proton 11.0 |
@@ -15,8 +15,9 @@ reported.
 MonoMod.Core 1.3.3 sets no default ABI on Windows ARM64, so Harmony can't patch anything.
 
 - **Fixed upstream:** [e8e742c](https://github.com/MonoMod/MonoMod/commit/e8e742c397347bb5a65e9ec4b937f9d0dca6fe1c),
-  released in MonoMod.Core 1.3.4. BSIPA 4.3.7 still ships 1.3.3; a dependency bump in BSIPA is enough.
-- **Until then:** the installer upgrades BSIPA's DLL to unmodified upstream MonoMod.Core 1.3.4.
+  released in MonoMod.Core 1.3.4. BSIPA 4.3.8 ships MonoMod.Core 1.3.5; BSIPA 4.3.7 still ships 1.3.3.
+- **For BSIPA 4.3.7:** the installer upgrades BSIPA's DLL to unmodified upstream MonoMod.Core 1.3.4.
+  With BSIPA 4.3.8 it keeps BSIPA's own 1.3.5.
 
 ## 2. Wine: ARM64 C++ exception handling
 

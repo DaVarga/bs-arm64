@@ -91,7 +91,7 @@ In the instance (the originals go to `<instance>/.bs-arm64/backup/`, and added f
 | `openxr_loader.dll` (new, next to the exe) | built |
 | `Beat Saber_Data/Plugins/ARM64/` (new) | `steam_api64.dll`, `LIV_Bridge.dll` (stub), `UnityOpenXR.dll` (patched), `openxr_loader.dll` |
 | `winhttp.dll` (only if BSIPA is installed) | ARM64 Doorstop |
-| `Libs/MonoMod.Core.dll` (BSIPA 4.3.7's MonoMod.Core 1.3.3 or an earlier bs-arm64 build) | unmodified upstream MonoMod.Core 1.3.4 |
+| `Libs/MonoMod.Core.dll` (BSIPA 4.3.7's MonoMod.Core 1.3.3 or an earlier bs-arm64 build; BSIPA 4.3.8's 1.3.5 is kept) | unmodified upstream MonoMod.Core 1.3.4 |
 
 The game data and `Managed/*.dll` are not touched. The x64 plugins stay in `Plugins/x86_64/`, where the
 ARM64 player ignores them.

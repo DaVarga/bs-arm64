@@ -97,7 +97,7 @@ and mod support only for those BSIPA versions:
   },
   "unityVersions": ["6000.0.40f1"],
   "bsVersions": ["1.40.9", "1.40.10", "…", "1.44.1"],
-  "bsipaVersions": ["4.3.7"]
+  "bsipaVersions": ["4.3.7", "4.3.8"]
 }
 ```
 
