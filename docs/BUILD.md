@@ -32,7 +32,7 @@ package after checking its pinned SHA256. It requires no .NET SDK or local MonoM
 
 | Step | What it does |
 |---|---|
-| `fetch` | fetch Proton (`PROTON_COMMIT`, which Valve's `PROTON_TAG` must point to; checked online until it has passed), Wine and DXVK (which must be that Proton commit's submodule commits; DXVK with its submodules), OpenXR-SDK (tag); download zlib and Mono's `zlib-helper.c` |
+| `fetch` | fetch Proton (`PROTON_COMMIT`, which Valve's `PROTON_TAG` must point to; checked online until it has passed), Wine and DXVK (which must be that Proton commit's submodule commits; DXVK with its submodules), OpenXR-SDK (tag); download Mono's `zlib-helper.c` |
 | `wine-tools` | `autoreconf`, `make_specfiles`, `make_makefiles`, `make_vulkan`, then a tools-only `configure` and build of `widl`, `winebuild`, and every IDL-generated header |
 | `wine-runtime` | isolated copy of Proton's pinned Wine source + `patches/wine`: build `ucrtbs64.dll`, `vcruntime140.dll`, `msvcp140.dll` as ordinary, game-local ARM64 DLLs |
 | `lsteamclient` | Proton `lsteamclient/*.c` (Windows half) → `lsteamclient_a64.dll`, exports from its `.spec`, Wine builtin marker |
@@ -40,7 +40,7 @@ package after checking its pinned SHA256. It requires no .NET SDK or local MonoM
 | `steam-api` | `gen.py` (flat API wrappers) + `gen_sdk_inline.py` + core/helpers → `steam_api64.dll` |
 | `openxr-loader` | apply patch, CMake + Ninja → `openxr_loader.dll` |
 | `dxvk` | apply patches, Meson cross build → `dxgi.dll`, `d3d11.dll` |
-| `monoposixhelper` | `zlib-helper.c` + zlib → `MonoPosixHelper.dll` |
+| `monoposixhelper` | `zlib-helper.c` + the zlib bundled in Valve's Wine (`libs/zlib`) → `MonoPosixHelper.dll` |
 | `doorstop` | BSIPA's Doorstop + generated ARM64 winhttp stubs → `winhttp.dll` |
 | `monomod` | download and verify the pinned upstream MonoMod.Core 1.3.4 NuGet package → unmodified `MonoMod.Core.dll` (net452) |
 | `liv-bridge` | `src/liv-bridge/liv_bridge.c` → `LIV_Bridge.dll` (stub for the game's LIV SDK) |

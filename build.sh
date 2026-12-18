@@ -232,7 +232,6 @@ step_fetch() {
     fi
     require_head "$DXVK" "$DXVK_COMMIT"
     [ -d "$DEPS/OpenXR-SDK/.git" ] || git clone -q --depth 1 --branch "$OPENXR_SDK_TAG" https://github.com/KhronosGroup/OpenXR-SDK.git "$DEPS/OpenXR-SDK"
-    [ -d "$DEPS/zlib-$ZLIB_VERSION" ] || curl -fsSL "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" | tar xz -C "$DEPS"
     git_fetch_commit https://github.com/nike4613/BeatSaber-IPA-Reloaded.git "$BSIPA_COMMIT" "$DEPS/bsipa"
     [ -f "$DEPS/zlib-helper.c" ] || curl -fsSL -o "$DEPS/zlib-helper.c" \
         "https://raw.githubusercontent.com/Unity-Technologies/mono/$UNITY_MONO_COMMIT/support/zlib-helper.c"
@@ -438,9 +437,13 @@ EOF
 
 step_monoposixhelper() {
     log "MonoPosixHelper.dll"
-    local z=$DEPS/zlib-$ZLIB_VERSION
+    # zlib as bundled in Valve's Wine, compiled with Wine's own flags (-DFAR= -DZ_SOLO, configure.ac):
+    # Wine ships only these sources, and Z_SOLO leaves out the gz* file API that needs the rest.
+    # zlib-helper.c only uses deflate/inflate and sets its own zalloc/zfree, so Z_SOLO is enough.
+    require_head "$WINE" "$WINE_COMMIT"
+    local z=$WINE/libs/zlib
     $CC -O2 -shared -o "$OUT/MonoPosixHelper.dll" -I"$ROOT/src/monoposixhelper" -I"$z" -DHAVE_SYS_ZLIB \
-        "$DEPS/zlib-helper.c" "$z"/{adler32,crc32,deflate,inflate,inffast,inftrees,trees,zutil}.c
+        -DFAR= -DZ_SOLO "$DEPS/zlib-helper.c" "$z"/{adler32,crc32,deflate,inflate,inffast,inftrees,trees,zutil}.c
 }
 
 step_doorstop() {
@@ -490,6 +493,10 @@ RELEASE_DLLS=(lsteamclient_a64.dll wineopenxr_a64.dll steam_api64.dll openxr_loa
 # Release tarball in dist/: the DLLs, the installer, docs, the upstream
 # licenses, and SOURCES.md (where the corresponding source is, for the LGPL parts).
 step_package() {
+    # The licenses and SOURCES.md come from these checkouts; they must be at the pins SOURCES.md names.
+    require_head "$PROTON" "$PROTON_COMMIT"
+    require_head "$WINE" "$WINE_COMMIT"
+    require_head "$DXVK" "$DXVK_COMMIT"
     local version=${BS_ARM64_VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}
     local name=bs-arm64-$version-$PROTON_TAG dist=$ROOT/dist
     local stage=$dist/$name repo=${BS_ARM64_REPO_URL:-https://github.com/DaVarga/bs-arm64}
@@ -542,7 +549,7 @@ PY
     cp "$DXVK/subprojects/dxbc-spirv/LICENSE" "$l/dxbc-spirv-LICENSE"
     cp "$DXVK/subprojects/libdisplay-info/LICENSE" "$l/libdisplay-info-LICENSE"
     cp "$DEPS/OpenXR-SDK/LICENSE" "$l/OpenXR-SDK-LICENSE"
-    cp "$DEPS/zlib-$ZLIB_VERSION/LICENSE" "$l/zlib-LICENSE"
+    cp "$WINE/libs/zlib/LICENSE" "$l/zlib-LICENSE"
     cp "$DEPS/mono-LICENSE" "$l/Mono-LICENSE"
     cp "$DEPS/bsipa/Doorstop/LICENSE" "$l/Doorstop-LICENSE"
     cp "$DEPS/monomod-core-$MONOMOD_CORE_VERSION/LICENSE" "$l/MonoMod-LICENSE"
@@ -569,7 +576,7 @@ license is in \`licenses/\`; this project's own code is MIT (\`LICENSE\`).
 | musl (statically linked into the private Wine runtime) | https://github.com/ValveSoftware/wine/tree/$WINE_COMMIT/libs/musl |
 | DXVK, Proton's fork, with its submodules | https://github.com/ValveSoftware/dxvk/tree/$DXVK_COMMIT |
 | OpenXR-SDK $OPENXR_SDK_TAG | https://github.com/KhronosGroup/OpenXR-SDK/tree/$OPENXR_SDK_TAG |
-| zlib $ZLIB_VERSION | https://github.com/madler/zlib/releases/tag/v$ZLIB_VERSION |
+| zlib, as bundled in Valve's Wine (\`libs/zlib\`) | https://github.com/ValveSoftware/wine/tree/$WINE_COMMIT/libs/zlib |
 | Mono \`support/zlib-helper.c\` (Unity's fork) | https://github.com/Unity-Technologies/mono/blob/$UNITY_MONO_COMMIT/support/zlib-helper.c |
 | BSIPA's Doorstop | https://github.com/nike4613/BeatSaber-IPA-Reloaded/tree/$BSIPA_COMMIT/Doorstop |
 | MonoMod.Core $MONOMOD_CORE_VERSION (unmodified NuGet net452 DLL, package SHA256 $MONOMOD_CORE_SHA256) | https://github.com/MonoMod/MonoMod/tree/$MONOMOD_COMMIT |
