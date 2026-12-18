@@ -34,7 +34,7 @@ exec docker run --rm --pull=never --init "${tty[@]}" \
     --mount "type=bind,src=$ROOT,dst=$ROOT" -w "$ROOT" \
     -e HOME=/tmp -e CCACHE_DISABLE=1 -e TINI_KILL_PROCESS_GROUP=1 \
     -e BS_ARM64_SDK_IMAGE="$image" \
-    -e BS_ARM64_PROTON -e BS_ARM64_VERSION -e BS_ARM64_REPO_URL -e STEAM_API_CFLAGS \
+    -e BS_ARM64_PROTON -e BS_ARM64_VERSION -e BS_ARM64_REPO_URL -e STEAM_API_CFLAGS -e SOURCE_DATE_EPOCH \
     -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY -e http_proxy -e https_proxy -e no_proxy \
     --entrypoint /bin/bash \
     "$image" ./build.sh "$@"

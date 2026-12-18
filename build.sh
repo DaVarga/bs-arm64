@@ -56,6 +56,14 @@ if [ "${BS_ARM64_SDK_IMAGE:-}" != "$PROTONSDK_IMAGE" ] || [ ! -x "$TC/bin/aarch6
     exit 1
 fi
 JOBS=$(nproc)
+# Reproducible output: the linker stamps PE files (COFF header and debug directory) with the build
+# time unless SOURCE_DATE_EPOCH is set; use this repository's commit time. Applies to every link
+# step, ours and those of CMake, Meson and Wine's makefiles.
+SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)} ||
+    { echo "can't read this repository's commit time; set SOURCE_DATE_EPOCH" >&2; exit 1; }
+[[ $SOURCE_DATE_EPOCH =~ ^[1-9][0-9]{0,9}$ ]] ||
+    { echo "SOURCE_DATE_EPOCH must be seconds since 1970 (got '$SOURCE_DATE_EPOCH')" >&2; exit 1; }
+export SOURCE_DATE_EPOCH
 CC=$TC/bin/aarch64-w64-mingw32-clang
 CXX=$TC/bin/aarch64-w64-mingw32-clang++
 DLLTOOL=$TC/bin/aarch64-w64-mingw32-dlltool

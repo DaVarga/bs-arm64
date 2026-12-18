@@ -69,7 +69,7 @@ jobs:
                         aarch64-w64-mingw32-ar aarch64-w64-mingw32-strip \
                         python3 perl git patch make ninja meson cmake flex bison m4 \
                         autoconf autoreconf sha256sum tar gzip nproc xargs stat \
-                        sed grep find sort cut glslangValidator; do
+                        sed grep find sort cut cmp glslangValidator; do
               if path=$(command -v "$tool"); then
                 printf "%-30s %s\n" "$tool" "$path"
               else
@@ -114,6 +114,19 @@ jobs:
               [ "$machine" = aa64 ] || fail=1
             else
               echo "C++ DLL link FAILED"; fail=1
+            fi
+            echo
+            echo "--- reproducible link (SOURCE_DATE_EPOCH, as build.sh sets it)"
+            for n in 1 2; do
+              SOURCE_DATE_EPOCH=1700000000 aarch64-w64-mingw32-clang++ -O2 -shared -static dll.cpp -o r$n.dll || fail=1
+              [ "$n" = 1 ] && sleep 2
+            done
+            if cmp -s r1.dll r2.dll; then
+              ts=$(od -An -tu4 -j$(( $(od -An -tu4 -j60 -N4 r1.dll | tr -d " ") + 8 )) -N4 r1.dll | tr -d " ")
+              echo "identical; PE timestamp $ts (want 1700000000)"
+              [ "$ts" = 1700000000 ] || fail=1
+            else
+              echo "two links differ: SOURCE_DATE_EPOCH is not honoured"; fail=1
             fi
             echo
             echo "result: $([ "$fail" = 0 ] && echo PASS || echo FAIL)"
