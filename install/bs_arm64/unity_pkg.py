@@ -108,7 +108,7 @@ def extract(source: BinaryIO, out_dir: Path, paths: list[str],
     # gzip-compressed cpio raw ("application/octet-stream"). Both inflate the same way.
     first = reader.read(2)
     if "gzip" not in encoding and "zlib" not in encoding and first != b"\x1f\x8b":
-        raise ValueError(f"unsupported payload encoding {encoding}")
+        raise ValueError(f"unsupported payload encoding {encoding!r}")
     inflater = zlib.decompressobj(47)  # zlib or gzip header
 
     def payload() -> Iterator[bytes]:

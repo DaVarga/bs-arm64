@@ -1,0 +1,113 @@
+# Pin Unity's packages for the release's engine: download them from Unity's servers (the installer's
+# own URLs), extract the installer's files with the installer's own code, check the x64 files
+# against the game's Steam-delivered copies, require Unity's Authenticode signature on the player
+# files, and print SHA-256 pins for versions.env. Evidence only: no token permissions, nothing
+# published. Unity's files aren't redistributable, so they never leave the runner (no artifacts);
+# only hashes and signature results end up in the log. Text from the archives is escaped, and
+# workflow commands are suspended while it is printed.
+#
+# What this proves, and what it doesn't:
+# - The x64 player and x64 OpenXR plugin match the game's own files, so the .pkg and .tgz are the
+#   engine and plugin build the game shipped with, as served to this runner at this time.
+# - The four ARM64 player files carry Unity's Authenticode signature (checked here).
+# - The ARM64 UWP UnityOpenXR.dll is tied only by being in the same .tgz as the matching x64 one
+#   (the .tgz isn't signed; the signature check below reports whether the DLL is).
+# - The Steam reference hashes come from one read of the maintainer's install; their SHA-1s are
+#   printed to cross-check against Steam's depot manifest.
+name: pin-unity
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/pin-unity.yml
+      - tools/pin_unity.py
+      - install/bs_arm64/**
+      - versions.env
+
+permissions: {}
+
+jobs:
+  pin:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # Keep equal to UNITY_VERSIONS in versions.env (this fork has one engine).
+      ENGINE: 6000.0.40f1
+      # Beat Saber 1.44.1 (Unity 6000.0.40f1) as Steam delivered it (legacy branch, depot 620981
+      # manifest 7621452421350879947), read from the maintainer's installation on 2026-12-18:
+      REF_X64_PLAYER: f77f4cdf993b8915c646c7118e3f3aeb4244562028dc658f207867b9c7c6b994      # UnityPlayer.dll
+      REF_X64_OPENXR: de72c50d3b99ef05482d4ea658acad2faa236b24c8398773bddc4f2c3c65448e      # Beat Saber_Data/Plugins/x86_64/UnityOpenXR.dll
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the pushed commit
+        run: |
+          git init -q repo
+          git -C repo remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -C repo fetch -q --depth 1 origin "$GITHUB_SHA"
+          git -C repo checkout -q FETCH_HEAD
+
+      - name: Pick Python 3.10 or newer
+        run: |
+          # The installer code needs 3.10+; the image's default python may be older.
+          py=$( (ls -d "$(cygpath "$RUNNER_TOOL_CACHE")"/Python/3.1[0-9]*/x64/python.exe 2>/dev/null || true) | sort -V | tail -1)
+          [ -n "$py" ] || { echo "no Python 3.10+ in the tool cache" >&2; exit 1; }
+          "$py" -I -c 'import sys; assert sys.version_info >= (3, 10), sys.version; print(sys.version)'
+          echo "PY=$py" >> "$GITHUB_ENV"
+
+      - name: Download Unity's packages
+        working-directory: repo
+        run: |
+          urls=$("$PY" -I -X utf8 tools/pin_unity.py urls "$ENGINE" | tr -d '\r')
+          pkg_url=$(sed -n 1p <<< "$urls")
+          openxr_url=$(sed -n 2p <<< "$urls")
+          printf '%s\n' "$pkg_url" "$openxr_url"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o ../unity.pkg "$pkg_url"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o ../openxr.tgz "$openxr_url"
+
+      - name: Extract, compare and hash
+        working-directory: repo
+        run: |
+          token=$("$PY" -I -X utf8 -c 'import secrets; print(secrets.token_hex(16))' | tr -d '\r')
+          echo "::stop-commands::$token"
+          rc=0
+          "$PY" -I -X utf8 tools/pin_unity.py "$ENGINE" ../unity.pkg ../openxr.tgz ../extracted \
+            "$REF_X64_PLAYER" "$REF_X64_OPENXR" > ../pin.txt 2>&1 || rc=$?
+          { echo '```'; cat ../pin.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::$token::"
+          exit "$rc"
+
+      - name: Authenticode signatures of the extracted files
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path extracted)) { exit 0 }
+          $token = [guid]::NewGuid().ToString('N')
+          Write-Output "::stop-commands::$token"
+          $root = (Resolve-Path extracted).Path
+          $bad = @()
+          $checked = 0
+          $rows = Get-ChildItem -Path $root -Recurse -File -Include *.dll, *.exe | ForEach-Object {
+            $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
+            $rel = $_.FullName.Substring($root.Length + 1)
+            $clean = { param($t) "$t" -replace '[\x00-\x1f\x7f]', '?' }
+            $subject = & $clean $s.SignerCertificate.Subject
+            $issuer = & $clean $s.SignerCertificate.Issuer
+            # The player files (from the .pkg) must carry a valid signature whose CN is Unity Technologies.
+            if ($rel -like 'pkg\*') {
+              $checked++
+              if ($s.Status -ne 'Valid' -or $subject -notmatch '^CN="?Unity Technologies\b') { $bad += $rel }
+            }
+            "{0,-14} {1}`n    subject: {2}`n    issuer:  {3}`n    thumbprint: {4}" -f $s.Status, $rel, $subject, $issuer, $s.SignerCertificate.Thumbprint
+          }
+          $text = "--- Authenticode (status, file, signer)`n" + ($rows -join "`n")
+          # Four ARM64 player files and the x64 UnityPlayer.dll
+          if ($checked -ne 5) { $bad += "expected 5 player files under pkg\, found $checked" }
+          if ($bad.Count) { $text += "`nnot validly signed by Unity Technologies: $($bad -join ', ')" }
+          Write-Output $text
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ('```' + "`n" + $text + "`n" + '```')
+          Write-Output "::$token::"
+          if ($bad.Count) { exit 1 }

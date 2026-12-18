@@ -27,6 +27,18 @@ class Fetched:
     openxr: Path     # patched UnityOpenXR.dll
 
 
+def player_url(engine: Engine) -> str:
+    """Unity's download of the engine's Windows Mono support package (holds the ARM64 player)."""
+    return (f"https://download.unity3d.com/download_unity/{engine.changeset}/MacEditorTargetInstaller/"
+            f"UnitySetup-Windows-Mono-Support-for-Editor-{engine.version}.pkg")
+
+
+def openxr_url(engine: Engine) -> str:
+    """Unity's package registry download of the engine's com.unity.xr.openxr version."""
+    return ("https://download.packages.unity.com/com.unity.xr.openxr/-/"
+            f"com.unity.xr.openxr-{engine.openxr_version}.tgz")
+
+
 def fetch(cache: Path, engine: Engine, unity_src: str | None = None,
           openxr_src: str | None = None) -> Fetched:
     """Fetch an engine's missing files; optionally read each package from a local path or HTTPS URL."""
@@ -34,9 +46,7 @@ def fetch(cache: Path, engine: Engine, unity_src: str | None = None,
     player = cache / f"unity-{engine.version}"
     if not (player / PLAYER_VARIATION / "UnityPlayer.dll").is_file():
         out.log(f"Unity {engine.version} Windows ARM64 player (streams the ~500 MB package, keeps ~40 MB)")
-        source = unity_src or (
-            f"https://download.unity3d.com/download_unity/{engine.changeset}/MacEditorTargetInstaller/"
-            f"UnitySetup-Windows-Mono-Support-for-Editor-{engine.version}.pkg")
+        source = unity_src or player_url(engine)
         tmp = player.with_name(player.name + ".tmp")
         shutil.rmtree(tmp, ignore_errors=True)
         with _open_source(source) as response:
@@ -52,9 +62,7 @@ def fetch(cache: Path, engine: Engine, unity_src: str | None = None,
     openxr = cache / f"unity-openxr-{engine.openxr_version}" / "UnityOpenXR.dll"
     if not openxr.is_file():
         out.log(f"Unity OpenXR {engine.openxr_version} ARM64 plugin")
-        source = openxr_src or (
-            "https://download.packages.unity.com/com.unity.xr.openxr/-/"
-            f"com.unity.xr.openxr-{engine.openxr_version}.tgz")
+        source = openxr_src or openxr_url(engine)
         uwp_dll = None
         with _open_source(source) as response:
             try:
