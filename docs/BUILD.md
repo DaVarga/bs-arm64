@@ -20,7 +20,7 @@ The image name for a Proton version is `STEAMRT_IMAGE` for `TARGET_ARCH=arm64` i
 needs; add a new image to its matrix by tag to get its digest and check it before pinning it.
 
 The `monomod` step extracts the unmodified `net452` DLL from MonoMod.Core 1.3.4's official NuGet
-package after checking its pinned SHA256. It requires no .NET SDK or local MonoMod patch.
+package after checking its pinned SHA-256. It requires no .NET SDK or local MonoMod patch.
 
 ## Steps
 
@@ -32,7 +32,7 @@ package after checking its pinned SHA256. It requires no .NET SDK or local MonoM
 
 | Step | What it does |
 |---|---|
-| `fetch` | fetch Proton (`PROTON_COMMIT`, which Valve's `PROTON_TAG` must point to; checked online until it has passed), Wine and DXVK (which must be that Proton commit's submodule commits; DXVK with its submodules), OpenXR-SDK (tag); download Mono's `zlib-helper.c` |
+| `fetch` | fetch Proton (`PROTON_COMMIT`, which Valve's `PROTON_TAG` must point to; checked online until it has passed), Wine and DXVK (which must be that Proton commit's submodule commits; DXVK with its submodules), OpenXR-SDK (tag); download Unity Mono's `zlib-helper.c` and LICENSE (SHA-256 pinned) |
 | `wine-tools` | `autoreconf`, `make_specfiles`, `make_makefiles`, `make_vulkan`, then a tools-only `configure` and build of `widl`, `winebuild`, and every IDL-generated header |
 | `wine-runtime` | isolated copy of Proton's pinned Wine source + `patches/wine`: build `ucrtbs64.dll`, `vcruntime140.dll`, `msvcp140.dll` as ordinary, game-local ARM64 DLLs |
 | `lsteamclient` | Proton `lsteamclient/*.c` (Windows half) → `lsteamclient_a64.dll`, exports from its `.spec`, Wine builtin marker |

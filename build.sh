@@ -216,6 +216,29 @@ check_proton_submodules() {
         { echo "DXVK_COMMIT $DXVK_COMMIT is not $PROTON_TAG's dxvk submodule ($dxvk)" >&2; exit 1; }
 }
 
+# Used on every run, also for files kept from an earlier one, so a download that changed on disk
+# afterwards stops the build too.
+require_sha256() { # <file> <sha256>
+    printf '%s  %s\n' "$2" "$1" | sha256sum -c --status - ||
+        { echo "$1 does not match its pinned SHA-256 $2; delete it and run $FETCH_HINT" >&2; exit 1; }
+}
+
+# Download a file pinned by SHA-256 (HTTPS only, redirects included). It is checked before it is
+# kept, and the kept copy again on every run.
+fetch_file() { # <url> <dest> <sha256>
+    local url=$1 dest=$2 sha=$3
+    if [ ! -f "$dest" ]; then
+        curl -fsSL --proto '=https' --proto-redir '=https' --remove-on-error -o "$dest.tmp" "$url"
+        if ! printf '%s  %s\n' "$sha" "$dest.tmp" | sha256sum -c --status -; then
+            echo "$url is $(sha256sum "$dest.tmp" | cut -d' ' -f1), not its pinned SHA-256 $sha" >&2
+            rm -f "$dest.tmp"
+            exit 1
+        fi
+        mv "$dest.tmp" "$dest"
+    fi
+    require_sha256 "$dest" "$sha"
+}
+
 step_fetch() {
     log "sources"
     check_proton_tag
@@ -233,10 +256,9 @@ step_fetch() {
     require_head "$DXVK" "$DXVK_COMMIT"
     [ -d "$DEPS/OpenXR-SDK/.git" ] || git clone -q --depth 1 --branch "$OPENXR_SDK_TAG" https://github.com/KhronosGroup/OpenXR-SDK.git "$DEPS/OpenXR-SDK"
     git_fetch_commit https://github.com/nike4613/BeatSaber-IPA-Reloaded.git "$BSIPA_COMMIT" "$DEPS/bsipa"
-    [ -f "$DEPS/zlib-helper.c" ] || curl -fsSL -o "$DEPS/zlib-helper.c" \
-        "https://raw.githubusercontent.com/Unity-Technologies/mono/$UNITY_MONO_COMMIT/support/zlib-helper.c"
-    [ -f "$DEPS/mono-LICENSE" ] || curl -fsSL -o "$DEPS/mono-LICENSE" \
-        "https://raw.githubusercontent.com/Unity-Technologies/mono/$UNITY_MONO_COMMIT/LICENSE"
+    local mono=https://raw.githubusercontent.com/Unity-Technologies/mono/$UNITY_MONO_COMMIT
+    fetch_file "$mono/support/zlib-helper.c" "$DEPS/zlib-helper.c" "$UNITY_MONO_ZLIB_HELPER_SHA256"
+    fetch_file "$mono/LICENSE" "$DEPS/mono-LICENSE" "$UNITY_MONO_LICENSE_SHA256"
 }
 
 # widl/winebuild plus the IDL-generated and Vulkan headers that Wine-style PE
@@ -441,6 +463,7 @@ step_monoposixhelper() {
     # Wine ships only these sources, and Z_SOLO leaves out the gz* file API that needs the rest.
     # zlib-helper.c only uses deflate/inflate and sets its own zalloc/zfree, so Z_SOLO is enough.
     require_head "$WINE" "$WINE_COMMIT"
+    require_sha256 "$DEPS/zlib-helper.c" "$UNITY_MONO_ZLIB_HELPER_SHA256"
     local z=$WINE/libs/zlib
     $CC -O2 -shared -o "$OUT/MonoPosixHelper.dll" -I"$ROOT/src/monoposixhelper" -I"$z" -DHAVE_SYS_ZLIB \
         -DFAR= -DZ_SOLO "$DEPS/zlib-helper.c" "$z"/{adler32,crc32,deflate,inflate,inffast,inftrees,trees,zutil}.c
@@ -473,9 +496,8 @@ step_monomod() {
     local src=$DEPS/monomod-core-$MONOMOD_CORE_VERSION pkg
     mkdir -p "$src"
     pkg=$src/monomod.core.$MONOMOD_CORE_VERSION.nupkg
-    [ -f "$pkg" ] || curl -fsSL -o "$pkg" \
-        "https://api.nuget.org/v3-flatcontainer/monomod.core/$MONOMOD_CORE_VERSION/monomod.core.$MONOMOD_CORE_VERSION.nupkg"
-    printf '%s  %s\n' "$MONOMOD_CORE_SHA256" "$pkg" | sha256sum -c -
+    fetch_file "https://api.nuget.org/v3-flatcontainer/monomod.core/$MONOMOD_CORE_VERSION/monomod.core.$MONOMOD_CORE_VERSION.nupkg" \
+        "$pkg" "$MONOMOD_CORE_SHA256"
     python3 - "$pkg" "$OUT/MonoMod.Core.dll" "$src/LICENSE" <<'PY'
 import sys, zipfile
 from pathlib import Path
@@ -550,6 +572,7 @@ PY
     cp "$DXVK/subprojects/libdisplay-info/LICENSE" "$l/libdisplay-info-LICENSE"
     cp "$DEPS/OpenXR-SDK/LICENSE" "$l/OpenXR-SDK-LICENSE"
     cp "$WINE/libs/zlib/LICENSE" "$l/zlib-LICENSE"
+    require_sha256 "$DEPS/mono-LICENSE" "$UNITY_MONO_LICENSE_SHA256"
     cp "$DEPS/mono-LICENSE" "$l/Mono-LICENSE"
     cp "$DEPS/bsipa/Doorstop/LICENSE" "$l/Doorstop-LICENSE"
     cp "$DEPS/monomod-core-$MONOMOD_CORE_VERSION/LICENSE" "$l/MonoMod-LICENSE"
