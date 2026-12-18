@@ -10,6 +10,9 @@ release notes).
   newest version with the mods it is used with. `install` and `fetch` refuse 1.45.1 through 1.46.0
   (Unity 6000.3.19f1) with `UNSUPPORTED_ENGINE`; `uninstall` still works on them. BSManager's ARM64
   tab offers only 1.44.1; other 6000.0.40f1 versions install with `bs-arm64.sh`.
+- The native DLLs are linked without a link time (their PE timestamps are 0), so two builds of the
+  same pins can be compared byte for byte. `./sdk-build.sh package` refuses a DLL with a non-zero
+  link timestamp.
 
 ### Security
 - `fetch`/`install` refuse a Unity package entry that would be written outside the cache (an

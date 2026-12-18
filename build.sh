@@ -56,9 +56,15 @@ if [ "${BS_ARM64_SDK_IMAGE:-}" != "$PROTONSDK_IMAGE" ] || [ ! -x "$TC/bin/aarch6
     exit 1
 fi
 JOBS=$(nproc)
-# Reproducible output: the linker stamps PE files (COFF header and debug directory) with the build
-# time unless SOURCE_DATE_EPOCH is set; use this repository's commit time. Applies to every link
-# step, ours and those of CMake, Meson and Wine's makefiles.
+# Reproducible output, so two builds of the same pins can be compared byte for byte. lld writes the
+# link time into PE files (COFF header, debug directory) and, in this toolchain, ignores
+# SOURCE_DATE_EPOCH for that (inspect-sdk-image run 50396257473 linked twice with it set and got
+# different files), so we ask it for 0 instead. The MinGW driver spells that --no-insert-timestamp;
+# it covers our own links, CMake and Meson. check_dlls.py (package step) proves no link missed it.
+REPRO_LDFLAGS=(-Wl,--no-insert-timestamp)
+# Wine links in MSVC style (lld-link), which only understands its own spelling of the same request.
+WINE_REPRO_LDFLAGS=(-Wl,-timestamp:0)
+# SOURCE_DATE_EPOCH (this repository's commit time) is for the other tools that honour it.
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)} ||
     { echo "can't read this repository's commit time; set SOURCE_DATE_EPOCH" >&2; exit 1; }
 [[ $SOURCE_DATE_EPOCH =~ ^[1-9][0-9]{0,9}$ ]] ||
@@ -74,14 +80,17 @@ DXVK=$SRC/dxvk
 
 # Build output from another image (or from the llvm-mingw older build.sh versions downloaded into
 # deps/) is discarded: meson, CMake and Wine's tools would otherwise keep using the compilers and
-# host binaries they were set up with. The same for Wine's tools and headers when WINE_COMMIT
-# changes.
+# host binaries they were set up with.
+# The same when WINE_COMMIT changes (Wine's tools and headers come from it) and when the link flags
+# change: a configured Meson build directory keeps the flags it was set up with, and rebuilding
+# everything is simpler than tracking which build directories would.
 BUILD_STAMP=$OBJ/.bs-arm64-build-inputs
-if [ "$(cat "$BUILD_STAMP" 2>/dev/null || true)" != "$PROTONSDK_IMAGE $WINE_COMMIT" ]; then
+build_inputs="$PROTONSDK_IMAGE $WINE_COMMIT ${REPRO_LDFLAGS[*]} ${WINE_REPRO_LDFLAGS[*]}"
+if [ "$(cat "$BUILD_STAMP" 2>/dev/null || true)" != "$build_inputs" ]; then
     rm -rf "${OBJ:?}" "${OUT:?}" "${WINE_TOOLS:?}" "${DEPS:?}/llvm-mingw"
 fi
 mkdir -p "$DEPS" "$SRC" "$OUT" "$OBJ"
-echo "$PROTONSDK_IMAGE $WINE_COMMIT" > "$BUILD_STAMP"
+echo "$build_inputs" > "$BUILD_STAMP"
 # How to refetch this pin set's sources, for error messages.
 FETCH_HINT="${PINS_OVERRIDE:+BS_ARM64_PROTON=$PROTON_TAG }./sdk-build.sh fetch"
 
@@ -322,6 +331,7 @@ step_wine_runtime() {
     fi
     if [ ! -f "$b/Makefile" ]; then
         (cd "$b" && PATH="$TC/bin:$PATH" "$src/configure" --enable-archs=aarch64 --disable-tests \
+            CROSSLDFLAGS="${WINE_REPRO_LDFLAGS[*]}" \
             --without-x --without-freetype --without-fontconfig --without-gstreamer --without-vulkan \
             --without-wayland --without-alsa --without-pulse --without-dbus --without-gnutls \
             --without-cups --without-sane --without-usb --without-v4l2 --without-krb5 \
@@ -329,6 +339,10 @@ step_wine_runtime() {
             --without-unwind --without-gphoto > configure.log 2>&1) ||
             { echo "Wine runtime configure failed; see $b/configure.log" >&2; exit 1; }
     fi
+    # configure test-links with CROSSLDFLAGS and -Wl,-WX; a flag lld-link rejects would quietly switch
+    # Wine to MinGW-style linking, and the build would then fail later with a confusing make error.
+    grep -q '^aarch64_TARGET *= *aarch64-windows *$' "$b/Makefile" ||
+        { echo "Wine runtime is not configured for MSVC-style linking; see $b/configure.log" >&2; exit 1; }
     PATH="$TC/bin:$PATH" make -C "$b" -j"$JOBS" \
         dlls/ucrtbase/aarch64-windows/ucrtbs64.dll \
         dlls/vcruntime140/aarch64-windows/vcruntime140.dll \
@@ -368,7 +382,7 @@ step_lsteamclient() {
       grep -E '^[0-9@]+ +cdecl' "$src/lsteamclient.spec" | sed -E 's/^[0-9@]+ +cdecl +(-private +)?([A-Za-z0-9_]+).*/\2/'
     } > "$OBJ/lsteamclient.def"
     wine_import_lib ntdll "$OBJ/libntdll_wine.a"
-    $CC -shared -o "$OUT/lsteamclient_a64.dll" "$o"/*.o "$OBJ/lsteamclient.def" \
+    $CC -shared "${REPRO_LDFLAGS[@]}" -o "$OUT/lsteamclient_a64.dll" "$o"/*.o "$OBJ/lsteamclient.def" \
         -L"$OBJ" -lntdll_wine -luser32 -lws2_32
     mark_wine_builtin "$OUT/lsteamclient_a64.dll"
 }
@@ -389,7 +403,7 @@ step_wineopenxr() {
         > "$OBJ/wineopenxr.def"
     wine_import_lib ntdll "$OBJ/libntdll_wine.a"
     wine_import_lib winevulkan "$OBJ/libwinevulkan_wine.a"
-    $CC -shared -o "$OUT/wineopenxr_a64.dll" "$o"/*.o "$OBJ/wineopenxr.def" \
+    $CC -shared "${REPRO_LDFLAGS[@]}" -o "$OUT/wineopenxr_a64.dll" "$o"/*.o "$OBJ/wineopenxr.def" \
         -L"$OBJ" -lwinevulkan_wine -lntdll_wine -ldxgi -ladvapi32 -luser32
     mark_wine_builtin "$OUT/wineopenxr_a64.dll"
 }
@@ -409,7 +423,7 @@ step_steam_api() {
     $CXX -c "${flags[@]}" "$src/steam_api_core.cpp" -o "$o/steam_api_core.o"
     $CXX -c "${flags[@]}" "$src/steam_api_helpers.cpp" -o "$o/steam_api_helpers.o"
     $CXX -c "${flags[@]}" "$src/fpcr_fix.cpp" -o "$o/fpcr_fix.o"
-    $CXX -shared -Os -s -static -o "$OUT/steam_api64.dll" "$o"/flat_generated.o "$o"/steam_api_core.o "$o"/steam_api_helpers.o "$o"/fpcr_fix.o
+    $CXX -shared "${REPRO_LDFLAGS[@]}" -Os -s -static -o "$OUT/steam_api64.dll" "$o"/flat_generated.o "$o"/steam_api_core.o "$o"/steam_api_helpers.o "$o"/fpcr_fix.o
     local size
     size=$(stat -c %s "$OUT/steam_api64.dll")
     [ "$size" -lt $((350 * 1024)) ] || { echo "steam_api64.dll is $size bytes; must stay below 350 KB (BSIPA anti-piracy heuristic)" >&2; exit 1; }
@@ -434,6 +448,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 EOF
     cmake -S "$src" -B "$b" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$b/toolchain.cmake" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_SHARED_LINKER_FLAGS="${REPRO_LDFLAGS[*]}" \
         -DDYNAMIC_LOADER=ON -DBUILD_TESTS=OFF -DBUILD_API_LAYERS=OFF -DBUILD_CONFORMANCE_TESTS=OFF >/dev/null
     ninja -C "$b" openxr_loader >/dev/null
     cp "$b/src/loader/openxr_loader.dll" "$OUT/"
@@ -450,6 +465,10 @@ step_dxvk() {
         "$p/0005-keep-loaded-msaa-targets.patch" \
         "$p/0006-msaa-store-makes-target-valid.patch" \
         "$p/0007-fdm-skip-per-eye-copies.patch"
+    # One quoted Meson string per flag, so adding a second flag can't merge them into one argument.
+    local meson_link_args
+    meson_link_args=$(printf "'%s', " "${REPRO_LDFLAGS[@]}")
+    meson_link_args=${meson_link_args%, }
     cat > "$OBJ/dxvk-cross-aarch64.txt" <<EOF
 [binaries]
 c = '$CC'
@@ -460,6 +479,10 @@ windres = '$TC/bin/aarch64-w64-mingw32-windres'
 
 [properties]
 needs_exe_wrapper = true
+
+[built-in options]
+c_link_args = [$meson_link_args]
+cpp_link_args = [$meson_link_args]
 
 [host_machine]
 system = 'windows'
@@ -480,7 +503,7 @@ step_monoposixhelper() {
     require_head "$WINE" "$WINE_COMMIT"
     require_sha256 "$DEPS/zlib-helper.c" "$UNITY_MONO_ZLIB_HELPER_SHA256"
     local z=$WINE/libs/zlib
-    $CC -O2 -shared -o "$OUT/MonoPosixHelper.dll" -I"$ROOT/src/monoposixhelper" -I"$z" -DHAVE_SYS_ZLIB \
+    $CC -O2 -shared "${REPRO_LDFLAGS[@]}" -o "$OUT/MonoPosixHelper.dll" -I"$ROOT/src/monoposixhelper" -I"$z" -DHAVE_SYS_ZLIB \
         -DFAR= -DZ_SOLO "$DEPS/zlib-helper.c" "$z"/{adler32,crc32,deflate,inflate,inffast,inftrees,trees,zutil}.c
 }
 
@@ -490,7 +513,7 @@ step_doorstop() {
     require_head "$DEPS/bsipa" "$BSIPA_COMMIT"
     mkdir -p "$o"
     python3 "$ROOT/src/doorstop/gen_proxy_arm64.py" "$src/proxy.c" "$o/proxy_arm64.c"
-    $CC -O2 -fgnu89-inline -fno-builtin -shared -nostdlib -Wl,--entry,DllMain \
+    $CC -O2 -fgnu89-inline -fno-builtin -shared "${REPRO_LDFLAGS[@]}" -nostdlib -Wl,--entry,DllMain \
         -DUNICODE -D_UNICODE -DNDEBUG -D_WINDOWS -D_USRDLL -DNOGDI \
         -I"$ROOT/src/doorstop/shim" -I"$src" -o "$OUT/winhttp.dll" \
         "$ROOT/src/doorstop/doorstop_arm64.c" "$ROOT/src/doorstop/compat.c" "$o/proxy_arm64.c" "$src/proxy.def" \
@@ -501,7 +524,7 @@ step_doorstop() {
 # Without an ARM64 one, LIV.dll throws DllNotFoundException every frame.
 step_liv_bridge() {
     log "LIV_Bridge.dll (stub)"
-    $CC -shared -Os -s -o "$OUT/LIV_Bridge.dll" "$ROOT/src/liv-bridge/liv_bridge.c"
+    $CC -shared "${REPRO_LDFLAGS[@]}" -Os -s -o "$OUT/LIV_Bridge.dll" "$ROOT/src/liv-bridge/liv_bridge.c"
 }
 
 
@@ -549,7 +572,8 @@ step_package() {
     for f in "${RELEASE_DLLS[@]}"; do
         [ -f "$OUT/$f" ] || { echo "$OUT/$f missing; run the full build first" >&2; exit 1; }
     done
-    # Every native DLL must be plain ARM64: not another machine, and not ARM64X/ARM64EC (hybrid).
+    # Every native DLL must be plain ARM64 (not another machine, not ARM64X/ARM64EC hybrids) and
+    # carry zero link timestamps, which proves each link route got the reproducibility flag.
     python3 "$ROOT/src/check_dlls.py" "$OUT" "${RELEASE_DLLS[@]}"
     [ "$(stat -c %s "$OUT/steam_api64.dll")" -lt $((350 * 1024)) ] ||
         { echo "steam_api64.dll must stay below 350 KB (BSIPA anti-piracy heuristic)" >&2; exit 1; }

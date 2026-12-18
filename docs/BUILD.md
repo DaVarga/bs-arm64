@@ -71,11 +71,12 @@ A `BS_ARM64_PROTON` build has its own Proton, Wine and DXVK trees and output
 (`deps/<tag>/`, `obj-<tag>/`, `out-<tag>/`) and builds in its own Proton version's SDK image; the
 other sources are shared.
 
-`./sdk-build.sh package` checks that every DLL is pure ARM64 (and `steam_api64.dll` below 350 KB), then
-writes `dist/bs-arm64-<version>-<PROTON_TAG>.tar.gz` plus its `.sha256`, and writes
-`dist/bs-arm64-manifest.json` from every pin set (`versions.env` and `proton/*.env`), pointing each
-pin set's `PROTON_TAGS` at its tarball. So the manifest also names tarballs you have not packaged
-yet: package every pin set before a release. A Proton version can only be in one pin set.
+`./sdk-build.sh package` checks that every DLL is pure ARM64 with zero link timestamps (and
+`steam_api64.dll` below 350 KB), then writes `dist/bs-arm64-<version>-<PROTON_TAG>.tar.gz` plus
+its `.sha256`, and writes `dist/bs-arm64-manifest.json` from every pin set (`versions.env` and
+`proton/*.env`), pointing each pin set's `PROTON_TAGS` at its tarball. So the manifest also names
+tarballs you have not packaged yet: package every pin set before a release. A Proton version can
+only be in one pin set.
 `PROTON_TAGS` must include `PROTON_TAG`. The tarball's `versions.env` holds that build's pins, so
 its installer accepts only the Proton versions it serves. BSManager 1.6.0-frame.5 and older don't read
 `protonVersions`; they only find a tarball named after the user's own Proton version. The tarball holds the DLLs,
@@ -176,6 +177,10 @@ versions the build works with. Only versions tested on the Steam Frame go into `
 - Every native DLL must be plain ARM64: PE machine `IMAGE_FILE_MACHINE_ARM64` (`0xaa64`) and no
   ARM64X/ARM64EC (CHPE) metadata or hybrid sections. `./sdk-build.sh package` checks this
   (`src/check_dlls.py`).
+- Every native DLL must have a zero link timestamp (COFF header and debug directory), so two
+  builds of the same pins can be compared byte for byte. `build.sh` links with
+  `--no-insert-timestamp` (`-timestamp:0` for Wine, which links MSVC-style); `src/check_dlls.py`
+  catches any link that missed it.
 - `steam_api64.dll` must export every function the Steamworks SDK headers declare (all `S_API`
   declarations except the separate encrypted-app-ticket library), plus the older SDKs' entry
   points. The `steam-api` step checks the SDK functions (`src/steam-api/check_exports.py`).

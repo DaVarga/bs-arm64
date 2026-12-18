@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Check that release DLLs are plain Windows ARM64 PE32+ images.
+"""Check that release DLLs are plain Windows ARM64 PE32+ images, linked reproducibly.
 
 The PE header's machine type is ARM64 (0xaa64) for plain ARM64 and also for ARM64X (hybrid
 ARM64/ARM64EC) images, so the header alone can't tell them apart. ARM64X and ARM64EC images carry
 CHPE metadata (a non-zero CHPEMetadataPointer in the load configuration directory), and lld names
 some of their sections .a64xrl / .hexpthk. The release is plain ARM64 only, so either fails the
 check. MonoMod.Core.dll is managed code (IL) and is skipped.
+
+The link timestamps (COFF header and debug directory) must be 0: they are the only bytes that
+differed between two builds of the same pins, so a link route that misses build.sh's
+timestamp flag shows up here instead of as an unexplained difference between two releases.
 
 usage: check_dlls.py <dir> <dll>...
 """
@@ -14,7 +18,8 @@ import sys
 from pathlib import Path
 
 MANAGED = {'MonoMod.Core.dll'}
-LOAD_CONFIG = 10                 # data directory index
+DEBUG = 6                        # data directory indices
+LOAD_CONFIG = 10
 CHPE_METADATA_POINTER = 0xc8     # offset in IMAGE_LOAD_CONFIG_DIRECTORY64
 HYBRID_SECTIONS = {'.a64xrl', '.hexpthk'}   # sections lld only emits for ARM64X/ARM64EC
 
@@ -43,18 +48,34 @@ def problems(path: Path) -> list[str]:
                 return raw + rva - va
         return None
 
+    found = []
+    stamp = struct.unpack_from('<I', data, pe + 8)[0]
+    if stamp:
+        found.append(f'COFF header timestamp {stamp:#x}, not 0: linked without the reproducibility flag')
+    rva, size = struct.unpack_from('<II', data, opt + 112 + DEBUG * 8)
+    if rva:
+        off = offset(rva)
+        if off is None:
+            found.append(f'debug directory RVA {rva:#x} is outside every section')
+        else:
+            for entry in range(off, off + size - 27, 28):   # IMAGE_DEBUG_DIRECTORY entries
+                stamp = struct.unpack_from('<I', data, entry + 4)[0]
+                if stamp:
+                    found.append(f'debug directory timestamp {stamp:#x}, not 0')
+                    break
+
     rva, size = struct.unpack_from('<II', data, opt + 112 + LOAD_CONFIG * 8)
     if not rva:
-        return []
+        return found
     off = offset(rva)
     if off is None:
-        return [f'load config RVA {rva:#x} is outside every section']
+        return found + [f'load config RVA {rva:#x} is outside every section']
     struct_size = struct.unpack_from('<I', data, off)[0]
     if struct_size >= CHPE_METADATA_POINTER + 8:
         chpe = struct.unpack_from('<Q', data, off + CHPE_METADATA_POINTER)[0]
         if chpe:
-            return [f'CHPE metadata at {chpe:#x}: an ARM64X/ARM64EC image, not plain ARM64']
-    return []
+            found.append(f'CHPE metadata at {chpe:#x}: an ARM64X/ARM64EC image, not plain ARM64')
+    return found
 
 
 def main() -> None:
@@ -67,8 +88,8 @@ def main() -> None:
             continue
         bad += [f'{name}: {p}' for p in problems(root / name)]
     if bad:
-        sys.exit('not plain ARM64:\n  ' + '\n  '.join(bad))
-    print(f'{len(sys.argv) - 2 - len(MANAGED & set(sys.argv[2:]))} DLLs are plain ARM64')
+        sys.exit('release DLL check failed:\n  ' + '\n  '.join(bad))
+    print(f'{len(sys.argv) - 2 - len(MANAGED & set(sys.argv[2:]))} DLLs are plain ARM64 with zero link timestamps')
 
 
 if __name__ == '__main__':
