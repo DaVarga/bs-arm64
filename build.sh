@@ -187,25 +187,26 @@ require_head() { # <git checkout> <commit>
     [ "$head" = "$2" ] || { echo "$1 is at $head, not the pinned $2; delete it and run $FETCH_HINT" >&2; exit 1; }
 }
 
-# Valve's pins. A commit fetched by id through a GitHub URL can also come from any fork of that
-# repository, so Proton's commit must be the one Valve's tag points to (checked before anything is
-# fetched), and Wine and DXVK must be that Proton commit's own submodule commits.
-# The tag check needs the network; a commit can't change, so it runs only until it has passed for
-# these pins (VALVE_PINS_STAMP), which keeps builds from a complete deps/ offline.
-VALVE_PINS_STAMP=$SRC/.bs-arm64-valve-pins
-valve_pins() { echo "$PROTON_TAG $PROTON_COMMIT $WINE_COMMIT $DXVK_COMMIT"; }
-
-check_proton_tag() {
-    [ "$(cat "$VALVE_PINS_STAMP" 2>/dev/null || true)" = "$(valve_pins)" ] && return 0
-    local tagged
-    tagged=$(git ls-remote https://github.com/ValveSoftware/Proton.git "refs/tags/$PROTON_TAG" "refs/tags/$PROTON_TAG^{}" |
-             awk -v t="refs/tags/$PROTON_TAG" '$2 == t "^{}" { peeled = $1 } $2 == t { plain = $1 }
-                                               END { print (peeled != "" ? peeled : plain) }') ||
-        { echo "can't list Valve's Proton tags" >&2; exit 1; }
-    [ "$tagged" = "$PROTON_COMMIT" ] ||
-        { echo "Valve's tag $PROTON_TAG is ${tagged:-missing}, not PROTON_COMMIT $PROTON_COMMIT" >&2; exit 1; }
+# A commit fetched by id through a GitHub URL can also come from any fork of that repository, so
+# Proton, OpenXR-SDK and BSIPA must be their upstream's own release-tag commits (checked before
+# they are fetched); Wine and DXVK must be gitlinks of the checked Proton commit, and the Unity
+# Mono files are pinned by SHA-256. The tag check needs the network; a commit can't change, so
+# once it has passed for a repository, tag and commit (stamp in deps/), it isn't repeated, which
+# keeps builds from a complete deps/ offline.
+check_tag() { # <name> <repository URL> <tag> <commit>
+    local stamp=$DEPS/.bs-arm64-tag-$1 tagged
+    [ "$(cat "$stamp" 2>/dev/null || true)" = "$2 $3 $4" ] && return 0
+    tagged=$(git ls-remote "$2" "refs/tags/$3" "refs/tags/$3^{}" |
+             awk -v t="refs/tags/$3" '$2 == t "^{}" { peeled = $1 } $2 == t { plain = $1 }
+                                      END { print (peeled != "" ? peeled : plain) }') ||
+        { echo "can't list the tags of $2" >&2; exit 1; }
+    [ "$tagged" = "$4" ] ||
+        { echo "$2: tag $3 is ${tagged:-missing}, not the pinned commit $4" >&2; exit 1; }
+    echo "$2 $3 $4" > "$stamp"
 }
 
+# WINE_COMMIT and DXVK_COMMIT are fetched by id, which GitHub also serves from forks; requiring
+# them to be gitlinks of Valve's tagged Proton commit is what vouches for them.
 check_proton_submodules() {
     local wine dxvk
     wine=$(git -C "$PROTON" rev-parse "$PROTON_COMMIT:wine")
@@ -241,11 +242,11 @@ fetch_file() { # <url> <dest> <sha256>
 
 step_fetch() {
     log "sources"
-    check_proton_tag
-    git_fetch_commit https://github.com/ValveSoftware/Proton.git "$PROTON_COMMIT" "$PROTON"
+    local proton=https://github.com/ValveSoftware/Proton.git
+    check_tag "proton-$PROTON_TAG" "$proton" "$PROTON_TAG" "$PROTON_COMMIT"
+    git_fetch_commit "$proton" "$PROTON_COMMIT" "$PROTON"
     require_head "$PROTON" "$PROTON_COMMIT"
     check_proton_submodules
-    valve_pins > "$VALVE_PINS_STAMP"
     git_fetch_commit https://github.com/ValveSoftware/wine.git "$WINE_COMMIT" "$WINE"
     require_head "$WINE" "$WINE_COMMIT"
     if [ ! -d "$DXVK/.git" ]; then
@@ -254,8 +255,14 @@ step_fetch() {
         git -C "$DXVK" submodule update -q --init --recursive
     fi
     require_head "$DXVK" "$DXVK_COMMIT"
-    [ -d "$DEPS/OpenXR-SDK/.git" ] || git clone -q --depth 1 --branch "$OPENXR_SDK_TAG" https://github.com/KhronosGroup/OpenXR-SDK.git "$DEPS/OpenXR-SDK"
-    git_fetch_commit https://github.com/nike4613/BeatSaber-IPA-Reloaded.git "$BSIPA_COMMIT" "$DEPS/bsipa"
+    local openxr=https://github.com/KhronosGroup/OpenXR-SDK.git
+    check_tag openxr-sdk "$openxr" "$OPENXR_SDK_TAG" "$OPENXR_SDK_COMMIT"
+    git_fetch_commit "$openxr" "$OPENXR_SDK_COMMIT" "$DEPS/OpenXR-SDK"
+    require_head "$DEPS/OpenXR-SDK" "$OPENXR_SDK_COMMIT"
+    local bsipa=https://github.com/nike4613/BeatSaber-IPA-Reloaded.git
+    check_tag bsipa "$bsipa" "$BSIPA_TAG" "$BSIPA_COMMIT"
+    git_fetch_commit "$bsipa" "$BSIPA_COMMIT" "$DEPS/bsipa"
+    require_head "$DEPS/bsipa" "$BSIPA_COMMIT"
     local mono=https://raw.githubusercontent.com/Unity-Technologies/mono/$UNITY_MONO_COMMIT
     fetch_file "$mono/support/zlib-helper.c" "$DEPS/zlib-helper.c" "$UNITY_MONO_ZLIB_HELPER_SHA256"
     fetch_file "$mono/LICENSE" "$DEPS/mono-LICENSE" "$UNITY_MONO_LICENSE_SHA256"
@@ -405,7 +412,7 @@ step_steam_api() {
 step_openxr_loader() {
     log "openxr_loader.dll"
     local src=$DEPS/OpenXR-SDK b=$OBJ/openxr-loader
-    patch_checkout "$src" HEAD "$ROOT/patches/openxr-loader/"*.patch
+    patch_checkout "$src" "$OPENXR_SDK_COMMIT" "$ROOT/patches/openxr-loader/"*.patch
     mkdir -p "$b"
     cat > "$b/toolchain.cmake" <<EOF
 set(CMAKE_SYSTEM_NAME Windows)
@@ -472,6 +479,7 @@ step_monoposixhelper() {
 step_doorstop() {
     log "winhttp.dll (BSIPA Doorstop)"
     local src=$DEPS/bsipa/Doorstop/Proxy o=$OBJ/doorstop
+    require_head "$DEPS/bsipa" "$BSIPA_COMMIT"
     mkdir -p "$o"
     python3 "$ROOT/src/doorstop/gen_proxy_arm64.py" "$src/proxy.c" "$o/proxy_arm64.c"
     $CC -O2 -fgnu89-inline -fno-builtin -shared -nostdlib -Wl,--entry,DllMain \
@@ -519,6 +527,8 @@ step_package() {
     require_head "$PROTON" "$PROTON_COMMIT"
     require_head "$WINE" "$WINE_COMMIT"
     require_head "$DXVK" "$DXVK_COMMIT"
+    require_head "$DEPS/OpenXR-SDK" "$OPENXR_SDK_COMMIT"
+    require_head "$DEPS/bsipa" "$BSIPA_COMMIT"
     local version=${BS_ARM64_VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}
     local name=bs-arm64-$version-$PROTON_TAG dist=$ROOT/dist
     local stage=$dist/$name repo=${BS_ARM64_REPO_URL:-https://github.com/DaVarga/bs-arm64}
@@ -598,7 +608,7 @@ license is in \`licenses/\`; this project's own code is MIT (\`LICENSE\`).
 | Wine, Proton's fork (private C++ runtime, winecrt0, headers, widl, winebuild; patches/wine includes upstream $WINE_CXX_EH_FIX) | https://github.com/ValveSoftware/wine/tree/$WINE_COMMIT |
 | musl (statically linked into the private Wine runtime) | https://github.com/ValveSoftware/wine/tree/$WINE_COMMIT/libs/musl |
 | DXVK, Proton's fork, with its submodules | https://github.com/ValveSoftware/dxvk/tree/$DXVK_COMMIT |
-| OpenXR-SDK $OPENXR_SDK_TAG | https://github.com/KhronosGroup/OpenXR-SDK/tree/$OPENXR_SDK_TAG |
+| OpenXR-SDK $OPENXR_SDK_TAG | https://github.com/KhronosGroup/OpenXR-SDK/tree/$OPENXR_SDK_COMMIT |
 | zlib, as bundled in Valve's Wine (\`libs/zlib\`) | https://github.com/ValveSoftware/wine/tree/$WINE_COMMIT/libs/zlib |
 | Mono \`support/zlib-helper.c\` (Unity's fork) | https://github.com/Unity-Technologies/mono/blob/$UNITY_MONO_COMMIT/support/zlib-helper.c |
 | BSIPA's Doorstop | https://github.com/nike4613/BeatSaber-IPA-Reloaded/tree/$BSIPA_COMMIT/Doorstop |

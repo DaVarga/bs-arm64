@@ -32,7 +32,7 @@ package after checking its pinned SHA-256. It requires no .NET SDK or local Mono
 
 | Step | What it does |
 |---|---|
-| `fetch` | fetch Proton (`PROTON_COMMIT`, which Valve's `PROTON_TAG` must point to; checked online until it has passed), Wine and DXVK (which must be that Proton commit's submodule commits; DXVK with its submodules), OpenXR-SDK (tag); download Unity Mono's `zlib-helper.c` and LICENSE (SHA-256 pinned) |
+| `fetch` | fetch Proton (`PROTON_COMMIT`, which Valve's `PROTON_TAG` must point to; checked online until it has passed), Wine and DXVK (which must be that Proton commit's submodule commits; DXVK with its submodules), OpenXR-SDK and BSIPA (`OPENXR_SDK_COMMIT`, `BSIPA_COMMIT`, which their upstream release tags must point to); download Unity Mono's `zlib-helper.c` and LICENSE (SHA-256 pinned) |
 | `wine-tools` | `autoreconf`, `make_specfiles`, `make_makefiles`, `make_vulkan`, then a tools-only `configure` and build of `widl`, `winebuild`, and every IDL-generated header |
 | `wine-runtime` | isolated copy of Proton's pinned Wine source + `patches/wine`: build `ucrtbs64.dll`, `vcruntime140.dll`, `msvcp140.dll` as ordinary, game-local ARM64 DLLs |
 | `lsteamclient` | Proton `lsteamclient/*.c` (Windows half) → `lsteamclient_a64.dll`, exports from its `.spec`, Wine builtin marker |
@@ -163,7 +163,7 @@ between versions. When Steam updates "Proton 11.0 (ARM64)":
    Build it with `BS_ARM64_PROTON=<tag> ./sdk-build.sh`, test, and package. `fetch` checks these
    pins against Valve's tag (online, until they have passed once) and Proton's submodules, and stops
    if a checkout is at another commit. Whenever the DXVK or OpenXR-SDK tree differs from its
-   patched state, the build resets it to its pinned commit (OpenXR-SDK: its cloned commit) and
+   patched state, the build resets it to its pinned commit (`DXVK_COMMIT`, `OPENXR_SDK_COMMIT`) and
    re-applies the patches; it stops if a patch no longer applies. Rebase patches in a separate
    clone: `build.sh` discards changes in these checkouts. The release then serves both the old and
    the new Proton versions. Drop a pin set once its Proton versions are no longer worth serving.
