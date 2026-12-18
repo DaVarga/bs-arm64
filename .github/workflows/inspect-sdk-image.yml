@@ -1,0 +1,127 @@
+# Inspect Valve's Proton SDK images (one per pin set) before build.sh moves into them:
+# report each image's digest (to pin), OS, llvm-mingw, the tools build.sh uses, and whether it
+# compiles what build.sh compiles (native host tools, a Windows ARM64 C++ DLL with build.sh's
+# libraries, UCRT). Runs no repository code, holds no token, and the container has no network.
+# The job fails if a tool is missing or a check fails.
+#
+# Image names: Proton's Makefile.in, STEAMRT_IMAGE for TARGET_ARCH=arm64, at each Proton tag
+# (proton-11.0-2e uses the 2c image).
+name: inspect-sdk-image
+
+on:
+  # By hand: GitHub offers workflow_dispatch only for workflows on the default branch.
+  workflow_dispatch:
+  # On any branch: a push that changes this file runs it, so a new image is checked before use.
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/inspect-sdk-image.yml
+
+permissions: {}
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - proton: proton-11.0-2c
+            image: registry.gitlab.steamos.cloud/proton/steamrt4/sdk/arm64-llvm:4.0.20260331.220802-2
+          - proton: proton-11.0-3
+            image: registry.gitlab.steamos.cloud/proton/steamrt4/sdk/arm64-llvm:4.0.20260714.251823-0
+    steps:
+      - name: Pull image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker pull --quiet "$IMAGE"
+          df -h /var/lib/docker / || true
+
+      - name: Report digest and contents
+        env:
+          IMAGE: ${{ matrix.image }}
+          PROTON: ${{ matrix.proton }}
+        run: |
+          set +e
+          {
+            echo "## $PROTON"
+            echo
+            echo "Image: \`$IMAGE\`"
+            echo
+            echo "Digest: \`$(docker image inspect --format '{{join .RepoDigests " "}}' "$IMAGE")\`"
+            echo
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          docker run --rm --network none --entrypoint /bin/sh "$IMAGE" -c '
+            fail=0
+            echo "--- system"
+            echo "arch: $(uname -m)"
+            grep -E "^(PRETTY_NAME|VERSION_ID)=" /etc/os-release
+            ldd --version | head -1
+            echo "PATH: $PATH"
+            echo
+            echo "--- tools (build.sh needs all of these)"
+            for tool in bash cc aarch64-w64-mingw32-clang aarch64-w64-mingw32-clang++ \
+                        aarch64-w64-mingw32-dlltool aarch64-w64-mingw32-windres \
+                        aarch64-w64-mingw32-ar aarch64-w64-mingw32-strip \
+                        python3 perl git patch make ninja meson cmake flex bison m4 \
+                        autoconf autoreconf sha256sum tar gzip nproc xargs stat \
+                        sed grep find sort cut glslangValidator; do
+              if path=$(command -v "$tool"); then
+                printf "%-30s %s\n" "$tool" "$path"
+              else
+                printf "%-30s MISSING\n" "$tool"; fail=1
+              fi
+            done
+            echo
+            echo "--- optional tools"
+            for tool in clang c++ pkg-config xz curl wget ccache; do
+              printf "%-30s %s\n" "$tool" "$(command -v "$tool" || echo missing)"
+            done
+            echo
+            echo "--- versions"
+            for cmd in "/opt/llvm-mingw/bin/clang --version" "cc --version" "python3 --version" \
+                       "meson --version" "cmake --version" "ninja --version" "git --version" \
+                       "flex --version" "bison --version" "autoconf --version" "tar --version"; do
+              printf "%-28s %s\n" "$cmd" "$($cmd 2>&1 | head -1)"
+            done
+            echo
+            echo "--- llvm-mingw"
+            ls /opt/llvm-mingw
+            ls /opt/llvm-mingw/LICENSE.TXT 2>&1 || fail=1
+            echo "resource dir: $(aarch64-w64-mingw32-clang -print-resource-dir 2>&1)"
+            echo "CRT defaults (want _UCRT defined):"
+            defs=$(printf "#include <_mingw.h>\n" | aarch64-w64-mingw32-clang -dM -E -x c - 2>&1)
+            echo "$defs" | grep -E "define (_UCRT|__MSVCRT_VERSION__)( |$)" || echo "$defs" | tail -5
+            echo "$defs" | grep -qE "define _UCRT( |$)" || { echo "  _UCRT not defined"; fail=1; }
+            echo
+            echo "--- native host compile (cc, as build.sh uses for widl/winebuild)"
+            cd /tmp
+            printf "int main(void) { return 0; }\n" > host.c
+            if cc host.c -o host && ./host; then echo "ok"; else echo "FAILED"; fail=1; fi
+            echo
+            echo "--- Windows ARM64 C++ DLL with build.sh libraries"
+            printf "#include <string>\nextern \"C\" __declspec(dllexport) int f(void) { return (int)std::string(\"x\").size(); }\n" > dll.cpp
+            if aarch64-w64-mingw32-clang++ -O2 -shared -static dll.cpp -o t.dll \
+                 -lucrt -lshlwapi -ldxgi -lws2_32 -luser32 -ladvapi32 -lshell32 -lkernel32; then
+              off=$(od -An -tu4 -j60 -N4 t.dll | tr -d " ")
+              machine=
+              [ -n "$off" ] && machine=$(od -An -tx2 -j$((off + 4)) -N2 t.dll | tr -d " ")
+              echo "t.dll PE machine: 0x$machine (want 0xaa64; plain ARM64 vs ARM64X not checked)"
+              [ "$machine" = aa64 ] || fail=1
+            else
+              echo "C++ DLL link FAILED"; fail=1
+            fi
+            echo
+            echo "result: $([ "$fail" = 0 ] && echo PASS || echo FAIL)"
+            exit "$fail"
+          ' 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          {
+            echo '```'
+            echo
+            echo "exit status: $status (0 = every check passed)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
