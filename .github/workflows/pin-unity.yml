@@ -1,19 +1,27 @@
-# Pin Unity's packages for the release's engine: download them from Unity's servers (the installer's
-# own URLs), extract the installer's files with the installer's own code, check the x64 files
-# against the game's Steam-delivered copies, require Unity's Authenticode signature on the player
-# files, and print SHA-256 pins for versions.env. Evidence only: no token permissions, nothing
-# published. Unity's files aren't redistributable, so they never leave the runner (no artifacts);
-# only hashes and signature results end up in the log. Text from the archives is escaped, and
-# workflow commands are suspended while it is printed.
+# Pin Unity's packages for the release's engine, so the installer can later refuse anything else:
+# download them from Unity's servers (the installer's own URLs), extract the installer's files with
+# the installer's own code, gather evidence that they are Unity's genuine files for this engine, and
+# print SHA-256 pins for versions.env. Evidence only: no token permissions, nothing published.
+# Unity's files aren't redistributable, so they never leave the runner (no artifacts); only hashes
+# and signature results end up in the log. Text from the archives is escaped, and workflow commands
+# are suspended while it is printed.
 #
 # What this proves, and what it doesn't:
-# - The x64 player and x64 OpenXR plugin match the game's own files, so the .pkg and .tgz are the
-#   engine and plugin build the game shipped with, as served to this runner at this time.
-# - The four ARM64 player files carry Unity's Authenticode signature (checked here).
-# - The ARM64 UWP UnityOpenXR.dll is tied only by being in the same .tgz as the matching x64 one
-#   (the .tgz isn't signed; the signature check below reports whether the DLL is).
+# - The .pkg is signed by Unity's Apple Developer ID Installer certificate (pkgutil, pkg-signature
+#   job). The signature covers the .pkg's table of contents, and the pin job checks the TOC
+#   checksum and the Payload's archived checksum, so the payload's files (including the unsigned
+#   WindowsPlayer.exe) are covered too. The .pkg's other entries (Bom, PackageInfo, Scripts) are
+#   not checked.
+# - Three ARM64 player files and the x64 UnityPlayer.dll carry Unity's Authenticode signature
+#   (pinned signer), and both UnityPlayer.dll files' signed version resources name this engine
+#   version, so a genuine .pkg of another engine version is refused.
+# - The game's x64 UnityPlayer.dll is compared with every player in the .pkg for information only:
+#   a game can ship its own build of the engine.
+# - The ARM64 UWP UnityOpenXR.dll isn't signed; it is tied only by being in the same .tgz as an x64
+#   UnityOpenXR.dll identical to the game's Steam-delivered copy.
 # - The Steam reference hashes come from one read of the maintainer's install; their SHA-1s are
 #   printed to cross-check against Steam's depot manifest.
+# - The pins are only good from a run in which both jobs passed.
 name: pin-unity
 
 on:
@@ -30,6 +38,9 @@ permissions: {}
 
 jobs:
   pin:
+    outputs:
+      pkg_url: ${{ steps.download.outputs.pkg_url }}
+      pkg_sha256: ${{ steps.download.outputs.pkg_sha256 }}
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -59,6 +70,7 @@ jobs:
           echo "PY=$py" >> "$GITHUB_ENV"
 
       - name: Download Unity's packages
+        id: download
         working-directory: repo
         run: |
           urls=$("$PY" -I -X utf8 tools/pin_unity.py urls "$ENGINE" | tr -d '\r')
@@ -67,6 +79,11 @@ jobs:
           printf '%s\n' "$pkg_url" "$openxr_url"
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o ../unity.pkg "$pkg_url"
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o ../openxr.tgz "$openxr_url"
+          # pkg-signature downloads the .pkg itself; this hash lets it prove it checks these bytes.
+          pkg_sha256=$(sha256sum ../unity.pkg | cut -d' ' -f1)
+          [[ $pkg_sha256 =~ ^[0-9a-f]{64}$ ]] || { echo "can't hash the .pkg" >&2; exit 1; }
+          echo "pkg_url=$pkg_url" >> "$GITHUB_OUTPUT"
+          echo "pkg_sha256=$pkg_sha256" >> "$GITHUB_OUTPUT"
 
       - name: Extract, compare and hash
         working-directory: repo
@@ -88,26 +105,81 @@ jobs:
           $token = [guid]::NewGuid().ToString('N')
           Write-Output "::stop-commands::$token"
           $root = (Resolve-Path extracted).Path
+          # Unity's code-signing certificate, as seen on 6000.0.40f1's player files (CN=Unity
+          # Technologies SF, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1).
+          # Pinning it, not just the name, means a look-alike company name can't pass. Unity renews this
+          # certificate from time to time: for a newer engine, a different thumbprint here calls for
+          # checking the new certificate (subject, issuer, chain), not by itself for alarm.
+          $unitySigner = 'BFFD800651947878FCD0DC749C16D57B0D5E397D'
           $bad = @()
           $checked = 0
+          $versioned = 0
           $rows = Get-ChildItem -Path $root -Recurse -File -Include *.dll, *.exe | ForEach-Object {
             $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
             $rel = $_.FullName.Substring($root.Length + 1)
             $clean = { param($t) "$t" -replace '[\x00-\x1f\x7f]', '?' }
             $subject = & $clean $s.SignerCertificate.Subject
             $issuer = & $clean $s.SignerCertificate.Issuer
-            # The player files (from the .pkg) must carry a valid signature whose CN is Unity Technologies.
-            if ($rel -like 'pkg\*') {
+            $version = & $clean $_.VersionInfo.ProductVersion
+            # Unity doesn't sign WindowsPlayer.exe (the stub a game build renames to its own exe);
+            # the .pkg signature covers it instead (pkg-signature job, with this job's TOC and
+            # Payload checksums).
+            if ($rel -like 'pkg\*' -and $_.Name -cne 'WindowsPlayer.exe') {
               $checked++
-              if ($s.Status -ne 'Valid' -or $subject -notmatch '^CN="?Unity Technologies\b') { $bad += $rel }
+              if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Thumbprint -cne $unitySigner) { $bad += "$rel (signer)" }
+              # The signed version resource ties the .pkg to this engine version: a genuine, signed
+              # .pkg of another (say, older) engine would pass every other check.
+              if ($_.Name -ceq 'UnityPlayer.dll') {
+                $versioned++
+                if (-not ($version -ceq $env:ENGINE -or $version.StartsWith("$env:ENGINE ", 'Ordinal'))) { $bad += "$rel (version $version)" }
+              }
             }
-            "{0,-14} {1}`n    subject: {2}`n    issuer:  {3}`n    thumbprint: {4}" -f $s.Status, $rel, $subject, $issuer, $s.SignerCertificate.Thumbprint
+            "{0,-14} {1}`n    version: {2}`n    subject: {3}`n    issuer:  {4}`n    thumbprint: {5}" -f $s.Status, $rel, $version, $subject, $issuer, $s.SignerCertificate.Thumbprint
           }
-          $text = "--- Authenticode (status, file, signer)`n" + ($rows -join "`n")
-          # Four ARM64 player files and the x64 UnityPlayer.dll
-          if ($checked -ne 5) { $bad += "expected 5 player files under pkg\, found $checked" }
-          if ($bad.Count) { $text += "`nnot validly signed by Unity Technologies: $($bad -join ', ')" }
+          $text = "--- Authenticode (status, file, product version, signer)`n" + ($rows -join "`n")
+          # ARM64 UnityPlayer.dll, UnityCrashHandler64.exe, mono-2.0-bdwgc.dll and the x64 UnityPlayer.dll;
+          # a different count means the extraction or this filter is wrong, not that all is well.
+          if ($checked -ne 4) { $bad += "expected 4 signed player files under pkg\, found $checked" }
+          if ($versioned -ne 2) { $bad += "expected 2 UnityPlayer.dll under pkg\, found $versioned" }
+          if ($bad.Count) { $text += "`nnot Unity's signed $env:ENGINE files: $($bad -join ', ')" }
           Write-Output $text
           Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ('```' + "`n" + $text + "`n" + '```')
           Write-Output "::$token::"
           if ($bad.Count) { exit 1 }
+
+  pkg-signature:
+    # The .pkg's signature (Unity's Apple Developer ID over its TOC), checked with Apple's own tool
+    # on the byte-identical .pkg the pin job checked; with that job's TOC and Payload checksums
+    # it covers the payload's files, unsigned ones included.
+    needs: pin
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      PKG_URL: ${{ needs.pin.outputs.pkg_url }}
+      PKG_SHA256: ${{ needs.pin.outputs.pkg_sha256 }}
+    steps:
+      - name: Download the same .pkg
+        run: |
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o unity.pkg "$PKG_URL"
+          got=$(shasum -a 256 unity.pkg | cut -d' ' -f1)
+          echo "sha256 $got (pin job: $PKG_SHA256)"
+          [ "$got" = "$PKG_SHA256" ] || { echo "not the .pkg the pin job checked" >&2; exit 1; }
+
+      - name: Check the signature with pkgutil
+        run: |
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          rc=0
+          pkgutil --check-signature unity.pkg > check.txt 2>&1 || rc=$?
+          LC_ALL=C tr -d '\000-\010\013-\037\177' < check.txt > clean.txt
+          { echo '```'; cat clean.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::$token::"
+          [ "$rc" = 0 ] || exit "$rc"
+          # The status line says the chain ends at Apple's root; it says nothing about who signed.
+          grep -Eq '^[[:space:]]*Status: signed by a developer certificate issued by Apple' clean.txt ||
+            { echo "not signed with an Apple-issued developer certificate" >&2; exit 1; }
+          # The signer (chain entry 1) must be one of Unity's own Apple teams. The team ID is unique
+          # to an Apple developer account, so a company with a similar name can't match. Both IDs
+          # are those that public AutoPkg recipes expect on Unity's installer packages.
+          grep -Eq '^[[:space:]]*1\. Developer ID Installer: (Unity Technologies SF \(9QW8UQUTAA\)|Unity Technologies ApS \(BVPN9UFA9B\))[[:space:]]*$' clean.txt ||
+            { echo "the .pkg isn't signed by Unity's Developer ID Installer (team 9QW8UQUTAA or BVPN9UFA9B)" >&2; exit 1; }
