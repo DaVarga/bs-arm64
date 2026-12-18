@@ -377,6 +377,8 @@ step_steam_api() {
     local size
     size=$(stat -c %s "$OUT/steam_api64.dll")
     [ "$size" -lt $((350 * 1024)) ] || { echo "steam_api64.dll is $size bytes; must stay below 350 KB (BSIPA anti-piracy heuristic)" >&2; exit 1; }
+    # Every function the SDK headers declare must be exported (games import them by name).
+    python3 "$src/check_exports.py" "$OUT/steam_api64.dll" "$sdk"
 }
 
 step_openxr_loader() {
@@ -499,20 +501,8 @@ step_package() {
     for f in "${RELEASE_DLLS[@]}"; do
         [ -f "$OUT/$f" ] || { echo "$OUT/$f missing; run the full build first" >&2; exit 1; }
     done
-    # Every native DLL must be pure ARM64 (0xaa64); MonoMod.Core.dll is IL.
-    python3 - "$OUT" "${RELEASE_DLLS[@]}" <<'PY'
-import struct, sys
-bad = []
-for name in sys.argv[2:]:
-    if name == 'MonoMod.Core.dll':
-        continue
-    d = open(f'{sys.argv[1]}/{name}', 'rb').read(4096)
-    machine = struct.unpack_from('<H', d, struct.unpack_from('<I', d, 0x3c)[0] + 4)[0]
-    if machine != 0xaa64:
-        bad.append(f'{name}: machine {machine:#x}')
-if bad:
-    sys.exit('not ARM64: ' + ', '.join(bad))
-PY
+    # Every native DLL must be plain ARM64: not another machine, and not ARM64X/ARM64EC (hybrid).
+    python3 "$ROOT/src/check_dlls.py" "$OUT" "${RELEASE_DLLS[@]}"
     [ "$(stat -c %s "$OUT/steam_api64.dll")" -lt $((350 * 1024)) ] ||
         { echo "steam_api64.dll must stay below 350 KB (BSIPA anti-piracy heuristic)" >&2; exit 1; }
     python3 "$ROOT/src/wine-runtime/verify.py" "$OUT"

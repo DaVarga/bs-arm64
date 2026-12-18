@@ -173,9 +173,12 @@ versions the build works with. Only versions tested on the Steam Frame go into `
 
 ## Checks
 
-- Every output DLL must be `IMAGE_FILE_MACHINE_ARM64` (`0xaa64`).
-- `steam_api64.dll` must export everything the real SDK 1.61 one does (1,089 symbols), plus the
-  older SDKs' entry points (1,100 in total).
+- Every native DLL must be plain ARM64: PE machine `IMAGE_FILE_MACHINE_ARM64` (`0xaa64`) and no
+  ARM64X/ARM64EC (CHPE) metadata or hybrid sections. `./sdk-build.sh package` checks this
+  (`src/check_dlls.py`).
+- `steam_api64.dll` must export every function the Steamworks SDK headers declare (all `S_API`
+  declarations except the separate encrypted-app-ticket library), plus the older SDKs' entry
+  points. The `steam-api` step checks the SDK functions (`src/steam-api/check_exports.py`).
 - [tools/smoketest.cpp](../tools/smoketest.cpp): a minimal ARM64 exe that loads `lsteamclient_a64.dll`
   and prints your SteamID, login state, app ID and persona name. Build it in the SDK image after a
   build (so `obj/steam-api` exists), then run it:
