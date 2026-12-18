@@ -10,7 +10,7 @@ source except what the build downloads from upstream.
 | Path | Origin | License |
 |---|---|---|
 | `src/steam-api/*` | original; generates code from Steamworks SDK headers **at build time**, taken from the Proton checkout | MIT |
-| `tools/*`, `install/*`, `tests/*`, `build.sh` | original | MIT |
+| `tools/*`, `install/*`, `tests/*`, `build.sh`, `sdk-build.sh` | original | MIT |
 | `src/monoposixhelper/glib.h`, `config.h` | original shim | MIT |
 | `patches/openxr-loader/*` | changes to the Khronos OpenXR-SDK | Apache-2.0 (upstream) |
 | `patches/dxvk/*` | changes to DXVK | zlib (upstream) |
@@ -43,7 +43,7 @@ distributes its own `lsteamclient` builds publicly; this project does the same.
 
 ## Releases
 
-`./build.sh package` bundles exactly the files above, with
+`./sdk-build.sh package` bundles exactly the files above, with
 `licenses/` holding each upstream license (Proton, the Steamworks SDK license, Wine's LGPL, DXVK and
 its submodules, OpenXR-SDK, zlib, Mono, Doorstop, MonoMod, llvm-mingw's runtime) and `SOURCES.md`
 linking the exact upstream sources and this repository's commit. Nothing from the next table is in a

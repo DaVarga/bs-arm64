@@ -1,11 +1,12 @@
-# Inspect Valve's Proton SDK images (one per pin set) before build.sh moves into them:
-# report each image's digest (to pin), OS, llvm-mingw, the tools build.sh uses, and whether it
-# compiles what build.sh compiles (native host tools, a Windows ARM64 C++ DLL with build.sh's
-# libraries, UCRT). Runs no repository code, holds no token, and the container has no network.
-# The job fails if a tool is missing or a check fails.
+# Inspect Valve's Proton SDK images that build.sh runs in (PROTONSDK_IMAGE of each pin set):
+# report each image's digest, OS, llvm-mingw, the tools build.sh uses, and whether it compiles
+# what build.sh compiles (native host tools, a Windows ARM64 C++ DLL with build.sh's libraries,
+# UCRT). Runs no repository code, holds no token, and the container has no network. The job
+# fails if a tool is missing or a check fails.
 #
-# Image names: Proton's Makefile.in, STEAMRT_IMAGE for TARGET_ARCH=arm64, at each Proton tag
-# (proton-11.0-2e uses the 2c image).
+# The matrix lists the pinned images (keep it equal to the pin sets). To check a new Proton
+# version's image before pinning it, add it here by tag (STEAMRT_IMAGE for TARGET_ARCH=arm64 in
+# that Proton tag's Makefile.in); the report gives the digest to pin.
 name: inspect-sdk-image
 
 on:
@@ -28,9 +29,9 @@ jobs:
       matrix:
         include:
           - proton: proton-11.0-2c
-            image: registry.gitlab.steamos.cloud/proton/steamrt4/sdk/arm64-llvm:4.0.20260331.220802-2
+            image: registry.gitlab.steamos.cloud/proton/steamrt4/sdk/arm64-llvm:4.0.20260331.220802-2@sha256:99db33ac7a587feb12e91150787b5e7ca5380d5506ae019574b44d3c7b611f7a
           - proton: proton-11.0-3
-            image: registry.gitlab.steamos.cloud/proton/steamrt4/sdk/arm64-llvm:4.0.20260714.251823-0
+            image: registry.gitlab.steamos.cloud/proton/steamrt4/sdk/arm64-llvm:4.0.20260714.251823-0@sha256:3a8199ffdd54c51f47e1b0d059e6fe583745214043f1f8c2e2e18377e72a3776
     steps:
       - name: Pull image
         env:

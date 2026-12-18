@@ -13,7 +13,10 @@
 #   LIV_Bridge.dll        stub for the LIV SDK's x64-only native bridge (reports: no LIV capture)
 #   ucrtbs64.dll, vcruntime140.dll, msvcp140.dll  private Wine C++ runtime with the upstream EH fix
 #
-# Usage: ./build.sh [step...]   steps: toolchain fetch wine-tools lsteamclient wineopenxr
+# Runs inside Valve's Proton SDK image pinned in versions.env (PROTONSDK_IMAGE) and uses its
+# llvm-mingw; ./sdk-build.sh [step...] starts it there.
+#
+# Usage: ./build.sh [step...]   steps: fetch wine-tools lsteamclient wineopenxr
 #                                      steam-api openxr-loader dxvk monoposixhelper doorstop monomod
 #                                      liv-bridge wine-runtime
 #        (default: all, in that order)
@@ -35,17 +38,22 @@ PINS_OVERRIDE=
 if [ -n "${BS_ARM64_PROTON:-}" ] && [ "$BS_ARM64_PROTON" != "$PROTON_TAG" ]; then
     PINS_OVERRIDE=$ROOT/proton/$BS_ARM64_PROTON.env
     [ -f "$PINS_OVERRIDE" ] || { echo "no pins for $BS_ARM64_PROTON: $PINS_OVERRIDE missing" >&2; exit 1; }
+    grep -q '^PROTONSDK_IMAGE=' "$PINS_OVERRIDE" ||
+        { echo "$PINS_OVERRIDE must set PROTONSDK_IMAGE (its Proton version's SDK image)" >&2; exit 1; }
     source "$PINS_OVERRIDE"
     [ "$PROTON_TAG" = "$BS_ARM64_PROTON" ] || { echo "$PINS_OVERRIDE must set PROTON_TAG=$BS_ARM64_PROTON" >&2; exit 1; }
     SRC=$DEPS/$PROTON_TAG
     OUT=$ROOT/out-$PROTON_TAG
     OBJ=$ROOT/obj-$PROTON_TAG
 fi
+# Only the pinned SDK image's llvm-mingw may produce release DLLs, so the output never depends on
+# a host toolchain. sdk-build.sh passes the image it started; it must be this pin set's image.
+TC=/opt/llvm-mingw
+if [ "${BS_ARM64_SDK_IMAGE:-}" != "$PROTONSDK_IMAGE" ] || [ ! -x "$TC/bin/aarch64-w64-mingw32-clang" ]; then
+    echo "build.sh runs inside $PROTONSDK_IMAGE; start it with ./sdk-build.sh" >&2
+    exit 1
+fi
 JOBS=$(nproc)
-mkdir -p "$DEPS" "$SRC" "$OUT" "$OBJ"
-
-HOST_ARCH=$(uname -m)
-TC=$DEPS/llvm-mingw
 CC=$TC/bin/aarch64-w64-mingw32-clang
 CXX=$TC/bin/aarch64-w64-mingw32-clang++
 DLLTOOL=$TC/bin/aarch64-w64-mingw32-dlltool
@@ -53,6 +61,16 @@ PROTON=$SRC/proton
 WINE=$SRC/wine
 WINE_TOOLS=$SRC/wine-tools
 DXVK=$SRC/dxvk
+
+# Build output from another image (or from the llvm-mingw older build.sh versions downloaded into
+# deps/) is discarded: meson, CMake and Wine's tools would otherwise keep using the compilers and
+# host binaries they were set up with.
+IMAGE_STAMP=$OBJ/.bs-arm64-sdk-image
+if [ "$(cat "$IMAGE_STAMP" 2>/dev/null || true)" != "$PROTONSDK_IMAGE" ]; then
+    rm -rf "${OBJ:?}" "${OUT:?}" "${WINE_TOOLS:?}" "${DEPS:?}/llvm-mingw"
+fi
+mkdir -p "$DEPS" "$SRC" "$OUT" "$OBJ"
+echo "$PROTONSDK_IMAGE" > "$IMAGE_STAMP"
 
 log() { printf '\n==> %s\n' "$*"; }
 
@@ -74,7 +92,7 @@ require_own_checkout() { # <dir>
     local top
     top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || top=
     if [ -z "$top" ] || ! [ "$top" -ef "$1" ]; then
-        echo "$1 is not its own git checkout; delete it and run ./build.sh fetch" >&2
+        echo "$1 is not its own git checkout; delete it and run ./sdk-build.sh fetch" >&2
         exit 1
     fi
 }
@@ -84,7 +102,7 @@ require_own_checkout() { # <dir>
 reset_checkout() { # <git checkout> <commit>
     require_own_checkout "$1"
     if ! git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null; then
-        echo "$2 is not in $1; delete that directory and run ./build.sh fetch" >&2
+        echo "$2 is not in $1; delete that directory and run ./sdk-build.sh fetch" >&2
         exit 1
     fi
     git -C "$1" checkout -q -f "$2"
@@ -156,14 +174,6 @@ git_fetch_commit() { # <url> <commit|tag> <dir>
     git -C "$dir" checkout -q FETCH_HEAD
 }
 
-step_toolchain() {
-    [ -x "$CC" ] && return 0
-    log "llvm-mingw $LLVM_MINGW_VERSION ($HOST_ARCH host)"
-    local name=llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-$HOST_ARCH
-    curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/$name.tar.xz" | tar xJ -C "$DEPS"
-    mv "$DEPS/$name" "$TC"
-}
-
 step_fetch() {
     log "sources"
     [ -d "$PROTON/.git" ] || git clone -q --depth 1 --branch "$PROTON_TAG" https://github.com/ValveSoftware/Proton.git "$PROTON"
@@ -210,7 +220,7 @@ step_wine_tools() {
 step_wine_runtime() {
     log "private Wine ARM64 C++ runtime"
     local src=$OBJ/wine-runtime-src b=$OBJ/wine-runtime fingerprint
-    fingerprint=$( { printf '%s\n' "$WINE_COMMIT" "$LLVM_MINGW_VERSION";
+    fingerprint=$( { printf '%s\n' "$WINE_COMMIT" "$PROTONSDK_IMAGE";
                      sha256sum "$ROOT/build.sh" "$ROOT/patches/wine/"*.patch; } | sha256sum | cut -d' ' -f1)
     if [ "$(cat "$src/.bs-arm64-inputs" 2>/dev/null || true)" != "$fingerprint" ]; then
         rm -rf "${src:?}" "${b:?}"
@@ -501,7 +511,11 @@ PY
     cp "$TC/LICENSE.TXT" "$l/llvm-mingw-LICENSE.TXT"
 
     local rev
-    rev=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
+    # SOURCES.md is the source offer for the LGPL parts: it must name the real commit.
+    rev=$(git -C "$ROOT" rev-parse HEAD) ||
+        { echo "can't read this repository's commit (git worktree, or rootless Docker?)" >&2; exit 1; }
+    local toolchain
+    toolchain=$("$CC" --version | head -1)
     cat > "$stage/SOURCES.md" <<EOF
 # Corresponding source
 
@@ -521,10 +535,10 @@ license is in \`licenses/\`; this project's own code is MIT (\`LICENSE\`).
 | Mono \`support/zlib-helper.c\` (Unity's fork) | https://github.com/Unity-Technologies/mono/blob/$UNITY_MONO_COMMIT/support/zlib-helper.c |
 | BSIPA's Doorstop | https://github.com/nike4613/BeatSaber-IPA-Reloaded/tree/$BSIPA_COMMIT/Doorstop |
 | MonoMod.Core $MONOMOD_CORE_VERSION (unmodified NuGet net452 DLL, package SHA256 $MONOMOD_CORE_SHA256) | https://github.com/MonoMod/MonoMod/tree/$MONOMOD_COMMIT |
-| llvm-mingw $LLVM_MINGW_VERSION (toolchain; statically linked runtime parts) | https://github.com/mstorsjo/llvm-mingw/releases/tag/$LLVM_MINGW_VERSION |
+| llvm-mingw, $toolchain (toolchain; statically linked runtime parts), from Valve's Proton SDK image \`$PROTONSDK_IMAGE\` | built by Valve from https://github.com/ValveSoftware/Proton/tree/$PROTON_TAG/docker |
 
 The changes to upstream code are the patches in \`patches/\` of the bs-arm64 tree above.
-To rebuild, run \`./build.sh\` there (see docs/BUILD.md).
+To rebuild, run \`./sdk-build.sh\` there (see docs/BUILD.md).
 EOF
 
     (cd "$stage" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -d '\n' sha256sum > "$dist/SHA256SUMS.tmp")
@@ -626,7 +640,7 @@ EOF
     ls -la "$dist"
 }
 
-ALL=(toolchain fetch wine-tools lsteamclient wineopenxr steam-api openxr-loader dxvk monoposixhelper doorstop monomod
+ALL=(fetch wine-tools lsteamclient wineopenxr steam-api openxr-loader dxvk monoposixhelper doorstop monomod
      liv-bridge wine-runtime)
 STEPS=("$@")
 [ ${#STEPS[@]} -eq 0 ] && STEPS=("${ALL[@]}")

@@ -1,2 +1,5 @@
-# Patches are applied with git apply, which doesn't strip CRs: keep them LF on every platform.
+# Patches are applied with git apply, which does not strip CRs, and shell scripts and pin files
+# are run or sourced by bash: keep them LF on every platform.
 *.patch text eol=lf
+*.sh text eol=lf
+*.env text eol=lf

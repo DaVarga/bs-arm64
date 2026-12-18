@@ -1,36 +1,36 @@
 # Building
 
 `build.sh` builds the native components from pinned sources ([versions.env](../versions.env)) into
-`out/` and downloads the pinned upstream MonoMod.Core package. It works on x86_64 or aarch64 Linux;
-native output is Windows ARM64 (`aarch64-w64-mingw32`), and MonoMod.Core is managed code.
+`out/` and downloads the pinned upstream MonoMod.Core package. Native output is Windows ARM64
+(`aarch64-w64-mingw32`); MonoMod.Core is managed code.
 
 ## Requirements
 
-Debian/Ubuntu packages:
+An aarch64 Linux host with rootful Docker (your user in the `docker` group, not `sudo`), e.g. GitHub's
+`ubuntu-24.04-arm` runners, and a regular clone (not a git worktree). `build.sh` runs inside
+Valve's Proton SDK image, the one Valve builds Proton ARM64 in, pinned by digest as
+`PROTONSDK_IMAGE` in each pin set. The image provides every build tool and the toolchain
+(llvm-mingw at `/opt/llvm-mingw`); nothing is installed on the host. `./sdk-build.sh` pulls the
+pinned image and runs `build.sh` in it; `build.sh` refuses to run anywhere else. When a pin set's
+image changes, its next build first deletes that pin set's `obj*/`, `out*/` and `wine-tools`, so
+nothing built with another toolchain is reused.
 
-```sh
-sudo apt install git curl python3 make gcc patch flex bison autoconf perl \
-                 cmake ninja-build meson glslang-tools
-```
-
-`build.sh` downloads the llvm-mingw toolchain (pinned release) itself.
+The image name for a Proton version is `STEAMRT_IMAGE` for `TARGET_ARCH=arm64` in that Proton tag's
+`Makefile.in`. The `inspect-sdk-image` workflow checks that the pinned images have what `build.sh`
+needs; add a new image to its matrix by tag to get its digest and check it before pinning it.
 
 The `monomod` step extracts the unmodified `net452` DLL from MonoMod.Core 1.3.4's official NuGet
 package after checking its pinned SHA256. It requires no .NET SDK or local MonoMod patch.
 
-On Ubuntu, `needrestart` can block an unattended `apt` behind an interactive prompt. Use
-`sudo NEEDRESTART_MODE=a apt install …`.
-
 ## Steps
 
 ```sh
-./build.sh                 # everything
-./build.sh steam-api dxvk  # selected steps
+./sdk-build.sh                 # everything
+./sdk-build.sh steam-api dxvk  # selected steps
 ```
 
 | Step | What it does |
 |---|---|
-| `toolchain` | download llvm-mingw into `deps/` |
 | `fetch` | clone Proton (tag), Wine (Proton's submodule commit), DXVK (Proton's commit, with submodules), OpenXR-SDK (tag); download zlib and Mono's `zlib-helper.c` |
 | `wine-tools` | `autoreconf`, `make_specfiles`, `make_makefiles`, `make_vulkan`, then a tools-only `configure` and build of `widl`, `winebuild`, and every IDL-generated header |
 | `wine-runtime` | isolated copy of Proton's pinned Wine source + `patches/wine`: build `ucrtbs64.dll`, `vcruntime140.dll`, `msvcp140.dll` as ordinary, game-local ARM64 DLLs |
@@ -62,14 +62,15 @@ the Steam Frame go into `PROTON_TAGS`. The default pin set is `versions.env`; ea
 (see [Keeping in sync with Proton](#keeping-in-sync-with-proton)):
 
 ```sh
-./build.sh && ./build.sh package                                              # versions.env
-BS_ARM64_PROTON=proton-11.0-3 ./build.sh && BS_ARM64_PROTON=proton-11.0-3 ./build.sh package
+./sdk-build.sh && ./sdk-build.sh package                                      # versions.env
+BS_ARM64_PROTON=proton-11.0-3 ./sdk-build.sh && BS_ARM64_PROTON=proton-11.0-3 ./sdk-build.sh package
 ```
 
 A `BS_ARM64_PROTON` build has its own Proton, Wine and DXVK trees and output
-(`deps/<tag>/`, `obj-<tag>/`, `out-<tag>/`); the toolchain and the other sources are shared.
+(`deps/<tag>/`, `obj-<tag>/`, `out-<tag>/`) and builds in its own Proton version's SDK image; the
+other sources are shared.
 
-`./build.sh package` checks that every DLL is pure ARM64 (and `steam_api64.dll` below 350 KB), then
+`./sdk-build.sh package` checks that every DLL is pure ARM64 (and `steam_api64.dll` below 350 KB), then
 writes `dist/bs-arm64-<version>-<PROTON_TAG>.tar.gz` plus its `.sha256`, and writes
 `dist/bs-arm64-manifest.json` from every pin set (`versions.env` and `proton/*.env`), pointing each
 pin set's `PROTON_TAGS` at its tarball. So the manifest also names tarballs you have not packaged
@@ -119,10 +120,10 @@ repository. Releases are built by hand.
 To build a release by hand, for every pin set:
 
 ```sh
-bash -n build.sh install/bs-arm64.sh && python3 -m unittest discover -s tests
+bash -n build.sh sdk-build.sh install/bs-arm64.sh && python3 -m unittest discover -s tests
 export BS_ARM64_VERSION=v0.1.0 BS_ARM64_REPO_URL=https://github.com/<owner>/bs-arm64
-./build.sh && ./build.sh package
-for pins in proton/*.env; do t=$(basename "$pins" .env); BS_ARM64_PROTON=$t ./build.sh && BS_ARM64_PROTON=$t ./build.sh package; done
+./sdk-build.sh && ./sdk-build.sh package
+for pins in proton/*.env; do t=$(basename "$pins" .env); BS_ARM64_PROTON=$t ./sdk-build.sh && BS_ARM64_PROTON=$t ./sdk-build.sh package; done
 ```
 
 Set `BS_ARM64_REPO_URL` to the repository the release is built from. It goes into `SOURCES.md`,
@@ -156,7 +157,8 @@ between versions. When Steam updates "Proton 11.0 (ARM64)":
    Proton on the device, then add the tag to the `PROTON_TAGS` of that build's pin set.
 4. Otherwise add a pin set `proton/<tag>.env` (like `proton/proton-11.0-3.env`): `PROTON_TAG` the
    new tag, `WINE_COMMIT` and `DXVK_COMMIT` its submodule commits (`git ls-tree <tag> wine dxvk`),
-   `PROTON_TAGS` the new tag alone. Build it with `BS_ARM64_PROTON=<tag> ./build.sh`, test, and
+   `PROTONSDK_IMAGE` its SDK image with the digest the `inspect-sdk-image` workflow reports,
+   `PROTON_TAGS` the new tag alone. Build it with `BS_ARM64_PROTON=<tag> ./sdk-build.sh`, test, and
    package. The build resets the DXVK checkout to `DXVK_COMMIT` (OpenXR-SDK to its cloned commit)
    and re-applies the patches whenever the tree differs from that patched state; it stops if a
    patch no longer applies. Rebase patches in a separate clone: `build.sh` discards changes in
@@ -172,9 +174,13 @@ versions the build works with. Only versions tested on the Steam Frame go into `
 - `steam_api64.dll` must export everything the real SDK 1.61 one does (1,089 symbols), plus the
   older SDKs' entry points (1,100 in total).
 - [tools/smoketest.cpp](../tools/smoketest.cpp): a minimal ARM64 exe that loads `lsteamclient_a64.dll`
-  and prints your SteamID, login state, app ID and persona name. Build and run:
+  and prints your SteamID, login state, app ID and persona name. Build it in the SDK image after a
+  build (so `obj/steam-api` exists), then run it:
   ```sh
-  deps/llvm-mingw/bin/aarch64-w64-mingw32-clang++ -O2 -Iobj/steam-api/inc -Isrc/steam-api \
+  image=$(sed -n 's/^PROTONSDK_IMAGE=//p' versions.env)
+  docker run --rm --user "$(id -u):$(id -g)" --mount "type=bind,src=$PWD,dst=$PWD" -w "$PWD" \
+      --entrypoint /opt/llvm-mingw/bin/aarch64-w64-mingw32-clang++ "$image" \
+      -O2 -Iobj/steam-api/inc -Isrc/steam-api \
       tools/smoketest.cpp obj/steam-api/flat_generated.o -o smoketest.exe -static
   # on the device, with WINEDLLPATH set up and lsteamclient_a64.dll next to the exe:
   WINEDLLPATH=… proton run smoketest.exe   # writes the result to Z:\home\steamos\smoke.log
