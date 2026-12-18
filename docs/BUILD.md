@@ -31,7 +31,7 @@ package after checking its pinned SHA256. It requires no .NET SDK or local MonoM
 
 | Step | What it does |
 |---|---|
-| `fetch` | clone Proton (tag), Wine (Proton's submodule commit), DXVK (Proton's commit, with submodules), OpenXR-SDK (tag); download zlib and Mono's `zlib-helper.c` |
+| `fetch` | fetch Proton (`PROTON_COMMIT`, which Valve's `PROTON_TAG` must point to; checked online until it has passed), Wine and DXVK (which must be that Proton commit's submodule commits; DXVK with its submodules), OpenXR-SDK (tag); download zlib and Mono's `zlib-helper.c` |
 | `wine-tools` | `autoreconf`, `make_specfiles`, `make_makefiles`, `make_vulkan`, then a tools-only `configure` and build of `widl`, `winebuild`, and every IDL-generated header |
 | `wine-runtime` | isolated copy of Proton's pinned Wine source + `patches/wine`: build `ucrtbs64.dll`, `vcruntime140.dll`, `msvcp140.dll` as ordinary, game-local ARM64 DLLs |
 | `lsteamclient` | Proton `lsteamclient/*.c` (Windows half) → `lsteamclient_a64.dll`, exports from its `.spec`, Wine builtin marker |
@@ -156,14 +156,16 @@ between versions. When Steam updates "Proton 11.0 (ARM64)":
 3. If `lsteamclient/` and `wineopenxr/` are unchanged, the build can stay. Test it with the new
    Proton on the device, then add the tag to the `PROTON_TAGS` of that build's pin set.
 4. Otherwise add a pin set `proton/<tag>.env` (like `proton/proton-11.0-3.env`): `PROTON_TAG` the
-   new tag, `WINE_COMMIT` and `DXVK_COMMIT` its submodule commits (`git ls-tree <tag> wine dxvk`),
-   `PROTONSDK_IMAGE` its SDK image with the digest the `inspect-sdk-image` workflow reports,
-   `PROTON_TAGS` the new tag alone. Build it with `BS_ARM64_PROTON=<tag> ./sdk-build.sh`, test, and
-   package. The build resets the DXVK checkout to `DXVK_COMMIT` (OpenXR-SDK to its cloned commit)
-   and re-applies the patches whenever the tree differs from that patched state; it stops if a
-   patch no longer applies. Rebase patches in a separate clone: `build.sh` discards changes in
-   these checkouts. The release then serves both the old and the new Proton versions. Drop a pin
-   set once its Proton versions are no longer worth serving.
+   new tag, `PROTON_COMMIT` its commit (`git rev-parse <tag>^{commit}`), `WINE_COMMIT` and
+   `DXVK_COMMIT` its submodule commits (`git ls-tree <tag> wine dxvk`), `PROTONSDK_IMAGE` its SDK
+   image with the digest the `inspect-sdk-image` workflow reports, `PROTON_TAGS` the new tag alone.
+   Build it with `BS_ARM64_PROTON=<tag> ./sdk-build.sh`, test, and package. `fetch` checks these
+   pins against Valve's tag (online, until they have passed once) and Proton's submodules, and stops
+   if a checkout is at another commit. Whenever the DXVK or OpenXR-SDK tree differs from its
+   patched state, the build resets it to its pinned commit (OpenXR-SDK: its cloned commit) and
+   re-applies the patches; it stops if a patch no longer applies. Rebase patches in a separate
+   clone: `build.sh` discards changes in these checkouts. The release then serves both the old and
+   the new Proton versions. Drop a pin set once its Proton versions are no longer worth serving.
 
 `PROTON_TAG` is the Proton version the DLLs are built against; `PROTON_TAGS` lists the Proton
 versions the build works with. Only versions tested on the Steam Frame go into `PROTON_TAGS`.

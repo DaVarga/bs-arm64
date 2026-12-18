@@ -38,8 +38,10 @@ PINS_OVERRIDE=
 if [ -n "${BS_ARM64_PROTON:-}" ] && [ "$BS_ARM64_PROTON" != "$PROTON_TAG" ]; then
     PINS_OVERRIDE=$ROOT/proton/$BS_ARM64_PROTON.env
     [ -f "$PINS_OVERRIDE" ] || { echo "no pins for $BS_ARM64_PROTON: $PINS_OVERRIDE missing" >&2; exit 1; }
-    grep -q '^PROTONSDK_IMAGE=' "$PINS_OVERRIDE" ||
-        { echo "$PINS_OVERRIDE must set PROTONSDK_IMAGE (its Proton version's SDK image)" >&2; exit 1; }
+    for key in PROTONSDK_IMAGE PROTON_COMMIT WINE_COMMIT DXVK_COMMIT; do
+        grep -q "^$key=" "$PINS_OVERRIDE" ||
+            { echo "$PINS_OVERRIDE must set $key (its own Proton version's)" >&2; exit 1; }
+    done
     source "$PINS_OVERRIDE"
     [ "$PROTON_TAG" = "$BS_ARM64_PROTON" ] || { echo "$PINS_OVERRIDE must set PROTON_TAG=$BS_ARM64_PROTON" >&2; exit 1; }
     SRC=$DEPS/$PROTON_TAG
@@ -64,13 +66,16 @@ DXVK=$SRC/dxvk
 
 # Build output from another image (or from the llvm-mingw older build.sh versions downloaded into
 # deps/) is discarded: meson, CMake and Wine's tools would otherwise keep using the compilers and
-# host binaries they were set up with.
-IMAGE_STAMP=$OBJ/.bs-arm64-sdk-image
-if [ "$(cat "$IMAGE_STAMP" 2>/dev/null || true)" != "$PROTONSDK_IMAGE" ]; then
+# host binaries they were set up with. The same for Wine's tools and headers when WINE_COMMIT
+# changes.
+BUILD_STAMP=$OBJ/.bs-arm64-build-inputs
+if [ "$(cat "$BUILD_STAMP" 2>/dev/null || true)" != "$PROTONSDK_IMAGE $WINE_COMMIT" ]; then
     rm -rf "${OBJ:?}" "${OUT:?}" "${WINE_TOOLS:?}" "${DEPS:?}/llvm-mingw"
 fi
 mkdir -p "$DEPS" "$SRC" "$OUT" "$OBJ"
-echo "$PROTONSDK_IMAGE" > "$IMAGE_STAMP"
+echo "$PROTONSDK_IMAGE $WINE_COMMIT" > "$BUILD_STAMP"
+# How to refetch this pin set's sources, for error messages.
+FETCH_HINT="${PINS_OVERRIDE:+BS_ARM64_PROTON=$PROTON_TAG }./sdk-build.sh fetch"
 
 log() { printf '\n==> %s\n' "$*"; }
 
@@ -92,7 +97,7 @@ require_own_checkout() { # <dir>
     local top
     top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || top=
     if [ -z "$top" ] || ! [ "$top" -ef "$1" ]; then
-        echo "$1 is not its own git checkout; delete it and run ./sdk-build.sh fetch" >&2
+        echo "$1 is not its own git checkout; delete it and run $FETCH_HINT" >&2
         exit 1
     fi
 }
@@ -102,7 +107,7 @@ require_own_checkout() { # <dir>
 reset_checkout() { # <git checkout> <commit>
     require_own_checkout "$1"
     if ! git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null; then
-        echo "$2 is not in $1; delete that directory and run ./sdk-build.sh fetch" >&2
+        echo "$2 is not in $1; delete that directory and run $FETCH_HINT" >&2
         exit 1
     fi
     git -C "$1" checkout -q -f "$2"
@@ -174,15 +179,58 @@ git_fetch_commit() { # <url> <commit|tag> <dir>
     git -C "$dir" checkout -q FETCH_HEAD
 }
 
+# Stop unless a checkout is at the pinned commit (an older fetch of another pin stays on disk).
+require_head() { # <git checkout> <commit>
+    require_own_checkout "$1"
+    local head
+    head=$(git -C "$1" rev-parse -q --verify HEAD) || head="no commit (interrupted fetch?)"
+    [ "$head" = "$2" ] || { echo "$1 is at $head, not the pinned $2; delete it and run $FETCH_HINT" >&2; exit 1; }
+}
+
+# Valve's pins. A commit fetched by id through a GitHub URL can also come from any fork of that
+# repository, so Proton's commit must be the one Valve's tag points to (checked before anything is
+# fetched), and Wine and DXVK must be that Proton commit's own submodule commits.
+# The tag check needs the network; a commit can't change, so it runs only until it has passed for
+# these pins (VALVE_PINS_STAMP), which keeps builds from a complete deps/ offline.
+VALVE_PINS_STAMP=$SRC/.bs-arm64-valve-pins
+valve_pins() { echo "$PROTON_TAG $PROTON_COMMIT $WINE_COMMIT $DXVK_COMMIT"; }
+
+check_proton_tag() {
+    [ "$(cat "$VALVE_PINS_STAMP" 2>/dev/null || true)" = "$(valve_pins)" ] && return 0
+    local tagged
+    tagged=$(git ls-remote https://github.com/ValveSoftware/Proton.git "refs/tags/$PROTON_TAG" "refs/tags/$PROTON_TAG^{}" |
+             awk -v t="refs/tags/$PROTON_TAG" '$2 == t "^{}" { peeled = $1 } $2 == t { plain = $1 }
+                                               END { print (peeled != "" ? peeled : plain) }') ||
+        { echo "can't list Valve's Proton tags" >&2; exit 1; }
+    [ "$tagged" = "$PROTON_COMMIT" ] ||
+        { echo "Valve's tag $PROTON_TAG is ${tagged:-missing}, not PROTON_COMMIT $PROTON_COMMIT" >&2; exit 1; }
+}
+
+check_proton_submodules() {
+    local wine dxvk
+    wine=$(git -C "$PROTON" rev-parse "$PROTON_COMMIT:wine")
+    dxvk=$(git -C "$PROTON" rev-parse "$PROTON_COMMIT:dxvk")
+    [ "$wine" = "$WINE_COMMIT" ] ||
+        { echo "WINE_COMMIT $WINE_COMMIT is not $PROTON_TAG's wine submodule ($wine)" >&2; exit 1; }
+    [ "$dxvk" = "$DXVK_COMMIT" ] ||
+        { echo "DXVK_COMMIT $DXVK_COMMIT is not $PROTON_TAG's dxvk submodule ($dxvk)" >&2; exit 1; }
+}
+
 step_fetch() {
     log "sources"
-    [ -d "$PROTON/.git" ] || git clone -q --depth 1 --branch "$PROTON_TAG" https://github.com/ValveSoftware/Proton.git "$PROTON"
+    check_proton_tag
+    git_fetch_commit https://github.com/ValveSoftware/Proton.git "$PROTON_COMMIT" "$PROTON"
+    require_head "$PROTON" "$PROTON_COMMIT"
+    check_proton_submodules
+    valve_pins > "$VALVE_PINS_STAMP"
     git_fetch_commit https://github.com/ValveSoftware/wine.git "$WINE_COMMIT" "$WINE"
+    require_head "$WINE" "$WINE_COMMIT"
     if [ ! -d "$DXVK/.git" ]; then
         git clone -q https://github.com/ValveSoftware/dxvk.git "$DXVK"
         git -C "$DXVK" checkout -q "$DXVK_COMMIT"
         git -C "$DXVK" submodule update -q --init --recursive
     fi
+    require_head "$DXVK" "$DXVK_COMMIT"
     [ -d "$DEPS/OpenXR-SDK/.git" ] || git clone -q --depth 1 --branch "$OPENXR_SDK_TAG" https://github.com/KhronosGroup/OpenXR-SDK.git "$DEPS/OpenXR-SDK"
     [ -d "$DEPS/zlib-$ZLIB_VERSION" ] || curl -fsSL "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" | tar xz -C "$DEPS"
     git_fetch_commit https://github.com/nike4613/BeatSaber-IPA-Reloaded.git "$BSIPA_COMMIT" "$DEPS/bsipa"
@@ -526,7 +574,7 @@ license is in \`licenses/\`; this project's own code is MIT (\`LICENSE\`).
 | Component | Source |
 |---|---|
 | bs-arm64 (build script, patches, steam_api64, LIV_Bridge stub, installer) | $repo/tree/$rev |
-| Proton $PROTON_TAG (lsteamclient, wineopenxr, Steamworks SDK headers) | https://github.com/ValveSoftware/Proton/tree/$PROTON_TAG |
+| Proton $PROTON_TAG (lsteamclient, wineopenxr, Steamworks SDK headers) | https://github.com/ValveSoftware/Proton/tree/$PROTON_COMMIT |
 | Wine, Proton's fork (private C++ runtime, winecrt0, headers, widl, winebuild; patches/wine includes upstream $WINE_CXX_EH_FIX) | https://github.com/ValveSoftware/wine/tree/$WINE_COMMIT |
 | musl (statically linked into the private Wine runtime) | https://github.com/ValveSoftware/wine/tree/$WINE_COMMIT/libs/musl |
 | DXVK, Proton's fork, with its submodules | https://github.com/ValveSoftware/dxvk/tree/$DXVK_COMMIT |
@@ -535,7 +583,7 @@ license is in \`licenses/\`; this project's own code is MIT (\`LICENSE\`).
 | Mono \`support/zlib-helper.c\` (Unity's fork) | https://github.com/Unity-Technologies/mono/blob/$UNITY_MONO_COMMIT/support/zlib-helper.c |
 | BSIPA's Doorstop | https://github.com/nike4613/BeatSaber-IPA-Reloaded/tree/$BSIPA_COMMIT/Doorstop |
 | MonoMod.Core $MONOMOD_CORE_VERSION (unmodified NuGet net452 DLL, package SHA256 $MONOMOD_CORE_SHA256) | https://github.com/MonoMod/MonoMod/tree/$MONOMOD_COMMIT |
-| llvm-mingw, $toolchain (toolchain; statically linked runtime parts), from Valve's Proton SDK image \`$PROTONSDK_IMAGE\` | built by Valve from https://github.com/ValveSoftware/Proton/tree/$PROTON_TAG/docker |
+| llvm-mingw, $toolchain (toolchain; statically linked runtime parts), from Valve's Proton SDK image \`$PROTONSDK_IMAGE\` | built by Valve from https://github.com/ValveSoftware/Proton/tree/$PROTON_COMMIT/docker |
 
 The changes to upstream code are the patches in \`patches/\` of the bs-arm64 tree above.
 To rebuild, run \`./sdk-build.sh\` there (see docs/BUILD.md).
