@@ -5,6 +5,12 @@ release notes).
 
 ## Unreleased
 
+### Changed
+- This fork supports Unity 6000.0.40f1 only and is pinned to Beat Saber 1.44.1 (`BS_VERSIONS`), the
+  newest version with the mods it is used with. `install` and `fetch` refuse 1.45.1 through 1.46.0
+  (Unity 6000.3.19f1) with `UNSUPPORTED_ENGINE`; `uninstall` still works on them. BSManager's ARM64
+  tab offers only 1.44.1; other 6000.0.40f1 versions install with `bs-arm64.sh`.
+
 ### Security
 - `fetch`/`install` refuse a Unity package entry that would be written outside the cache (an
   absolute path, `..`, or a symlinked folder), instead of writing it there.

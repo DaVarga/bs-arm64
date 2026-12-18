@@ -6,8 +6,11 @@
 > **[How to install on the Steam Frame](https://github.com/DaVarga/bs-manager/blob/bs-arm64/docs/steam-frame.md)**
 
 Run Beat Saber as a **native Windows ARM64** program on ARM64 Linux under Proton, tested on the
-**Steam Frame**, instead of emulating the x64 build with FEX. Every game version on Unity 6000.0.40f1
-or 6000.3.19f1 works, which means 1.40.9 through 1.46.0 (see [Game versions](#game-versions)).
+**Steam Frame**, instead of emulating the x64 build with FEX. This fork is pinned to Beat Saber 1.44.1
+(Unity 6000.0.40f1, the newest version with the mods it is used with); other 6000.0.40f1 versions
+(1.40.9 through 1.45.0) install too with `bs-arm64.sh`, but BSManager's ARM64 tab offers only 1.44.1.
+Unity 6000.3.19f1 (1.45.1 through 1.46.0) is supported upstream; this fork leaves it out until the
+mods it is used with support those versions (see [Game versions](#game-versions)).
 
 The game's engine and C# code both run natively. Only Proton's small `steam.exe` launcher stays x64.
 
@@ -51,7 +54,7 @@ you copy `UserData` over from a Windows install.
 | Menu, maps (official), audio, visuals | ✅ |
 | Steam (login, ownership, platform init, online services) | ✅ |
 | OpenXR on SteamVR, controllers, recenter | ✅ |
-| Mods: BSIPA 4.3.7 or 4.3.8 + Harmony (tested: SiraUtil, BSML, SongCore, BS Utils) | ✅ on 1.41.1 – 1.44.1; BeatMods has no mods for 1.45.x yet (see [Game versions](#game-versions)) |
+| Mods: BSIPA 4.3.7 or 4.3.8 + Harmony (tested: SiraUtil, BSML, SongCore, BS Utils) | ✅ on 1.41.1 – 1.44.1 (see [Game versions](#game-versions)) |
 | Burst-compiled code | ⚠️ runs as managed code (no ARM64 Burst library) |
 | LIV mixed-reality capture | ❌ not available |
 
@@ -68,10 +71,10 @@ BSIPA through a whole level:
 | 1.40.9 – 1.40.13 | 6000.0.40f1 | ✅ | BeatMods has no mods for these versions |
 | 1.41.1 – 1.44.1 | 6000.0.40f1 | ✅ | ✅ |
 | 1.44.2 – 1.45.0 | 6000.0.40f1 | ✅ | BeatMods has no mods for these versions yet; BSIPA 4.3.7 loads |
-| 1.45.1 – 1.46.0 | 6000.3.19f1 | ✅ | BeatMods has no mods for these versions yet; BSIPA 4.3.7 loads. Unofficial ports built for 1.45.1 load on 1.45.2 |
+| 1.45.1 – 1.46.0 | 6000.3.19f1 | not included in this fork (supported upstream) | BeatMods has no mods for these versions yet |
 
-On 1.45.1 through 1.46.0, Unity's OpenXR plugin is one version older than the one the game ships, because
-Unity stopped publishing an ARM64 build of it (see
+In upstream's builds for 1.45.1 through 1.46.0, Unity's OpenXR plugin is one version older than the
+one the game ships, because Unity stopped publishing an ARM64 build of it (see
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#openxr)).
 
 ## How it works

@@ -532,7 +532,8 @@ step_package() {
     local version=${BS_ARM64_VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}
     local name=bs-arm64-$version-$PROTON_TAG dist=$ROOT/dist
     local stage=$dist/$name repo=${BS_ARM64_REPO_URL:-https://github.com/DaVarga/bs-arm64}
-    local bs_range="${BS_VERSIONS%% *}–${BS_VERSIONS##* }"
+    local bs_range="${BS_VERSIONS%% *}"
+    [ "${BS_VERSIONS%% *}" = "${BS_VERSIONS##* }" ] || bs_range="${BS_VERSIONS%% *}–${BS_VERSIONS##* }"
     log "package $name"
     # The manifest points every tested Proton version at the tarball named after PROTON_TAG
     case " $PROTON_TAGS " in *" $PROTON_TAG "*) ;; *) echo "PROTON_TAGS must include PROTON_TAG ($PROTON_TAG)" >&2; exit 1 ;; esac
@@ -665,7 +666,7 @@ Steam Frame) instead of emulating the x64 build with FEX.
 | Proton | Steam's "Proton 11.0 (ARM64)", tested versions only: $proton_list |
 | Beat Saber | **$bs_range** (Unity ${UNITY_VERSIONS// /, }), e.g. a BSManager instance; the installer refuses other Unity engines |
 | VR | SteamVR (OpenXR) |
-| Mods | 1.41.1–1.44.1: BSIPA 4.3.7 or 4.3.8 with Harmony mods (tested: SiraUtil, BSML, SongCore, BS Utils, CustomSabersLite, HitScoreVisualizer). BeatMods has no mods for 1.40.9–1.40.13, and none yet for 1.44.2–1.46.0; BSIPA itself loads on all of them. |
+| Mods | BSIPA ${BSIPA_VERSIONS// / or } with Harmony mods (upstream tested on 1.41.1–1.44.1: SiraUtil, BSML, SongCore, BS Utils, CustomSabersLite, HitScoreVisualizer) |
 
 Check your Proton version before installing; it must print one of these (with an \`-arm64\` suffix):
 

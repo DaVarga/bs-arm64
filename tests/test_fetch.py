@@ -178,6 +178,8 @@ class EngineFetchTests(FetchFixture):
     """fetch <instance> is for the instance's engine; without an instance, for every engine."""
 
     def other_engine(self) -> str:
+        if len(ENGINES) < 2:
+            self.skipTest("one engine in versions.env: no other engine to fetch for")
         return next(version for version in ENGINES if version != UNITY_VERSION)
 
     def test_fetch_uses_the_instances_engine(self):

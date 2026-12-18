@@ -38,8 +38,9 @@ class InstallTests(Fixture):
         self.assert_prefix_unchanged()
 
     def test_each_supported_engine_gets_its_own_player_and_openxr_plugin(self):
+        # A game build for every engine a release may list (this fork lists 6000.0.40f1 only)
         builds = {"6000.0.40f1": "1.44.1_20239", "6000.3.19f1": "1.45.2_28848"}
-        self.assertEqual(set(ENGINES), set(builds))
+        self.assertLessEqual(set(ENGINES), set(builds))
         for version, engine in ENGINES.items():
             with self.subTest(engine=version):
                 self.set_game(version, builds[version])
