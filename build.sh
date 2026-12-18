@@ -19,7 +19,7 @@
 # Usage: ./build.sh [step...]   steps: fetch wine-tools lsteamclient wineopenxr
 #                                      steam-api openxr-loader dxvk monoposixhelper doorstop monomod
 #                                      liv-bridge wine-runtime
-#        (default: all, in that order)
+#        (default, or `all`: every step, in that order; `all package` builds and packages in one run)
 #        ./build.sh package        release tarball of out/ + installer + licenses into dist/
 #                                  (version: $BS_ARM64_VERSION, else `git describe --tags`)
 #        BS_ARM64_PROTON=<tag> ./build.sh [step...]
@@ -693,7 +693,11 @@ ALL=(fetch wine-tools lsteamclient wineopenxr steam-api openxr-loader dxvk monop
 STEPS=("$@")
 [ ${#STEPS[@]} -eq 0 ] && STEPS=("${ALL[@]}")
 for s in "${STEPS[@]}"; do
-    "step_${s//-/_}"
+    if [ "$s" = all ]; then
+        for a in "${ALL[@]}"; do "step_${a//-/_}"; done
+    else
+        "step_${s//-/_}"
+    fi
 done
 [ "${STEPS[*]}" = package ] && exit 0
 log "done"

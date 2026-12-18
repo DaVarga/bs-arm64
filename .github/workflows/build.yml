@@ -1,0 +1,114 @@
+# Build and package every pin set in its pinned Proton SDK image (sdk-build.sh) and report the
+# results. Build only: no token permissions, nothing is published; the tarballs are kept as run
+# artifacts for testing. The pushed commit is checked out with plain git (no checkout action, no
+# stored credentials); the only action used is GitHub's upload-artifact, pinned by commit.
+#
+# Build and package run in one container. After it, no repository code runs on the host: the
+# container could have changed any file in the checkout. Only regular files are uploaded.
+#
+# Not yet done: building each pin set twice and comparing the DLLs, and a separate fetch stage so
+# the build itself runs without network.
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - build.sh
+      - sdk-build.sh
+      - versions.env
+      - proton/**
+      - patches/**
+      - src/**
+      - install/**
+      - tests/**
+      - docs/**
+      - README.md
+      - LICENSE
+      - .github/workflows/build.yml
+
+permissions: {}
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        # One entry per pin set: default (versions.env) and each proton/<tag>.env.
+        pins: [default, proton-11.0-3]
+    steps:
+      - name: Check out the pushed commit
+        run: |
+          git init -q repo
+          git -C repo remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -C repo fetch -q --depth 1 origin "$GITHUB_SHA"
+          git -C repo checkout -q FETCH_HEAD
+
+      - name: Check scripts and run the installer tests
+        working-directory: repo
+        run: |
+          bash -n build.sh
+          bash -n sdk-build.sh
+          sh -n install/bs-arm64.sh
+          python3 -m unittest discover -s tests
+
+      - name: Build and package
+        working-directory: repo
+        env:
+          PINS: ${{ matrix.pins }}
+        run: |
+          df -h /
+          [ "$PINS" = default ] || export BS_ARM64_PROTON="$PINS"
+          export BS_ARM64_VERSION="ci-${GITHUB_SHA::12}"
+          export BS_ARM64_REPO_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          ./sdk-build.sh all package
+
+      - name: Disk space
+        if: always()
+        run: df -h /
+
+      - name: Report and check the release files
+        working-directory: repo
+        env:
+          PINS: ${{ matrix.pins }}
+        run: |
+          out=out
+          [ "$PINS" = default ] || out="out-$PINS"
+          # Only regular files may be uploaded (a symlink could point at host files).
+          [ -d dist ] && [ ! -L dist ] || { echo "dist is not a directory" >&2; exit 1; }
+          bad=$(find dist -maxdepth 1 \( -name '*.tar.gz' -o -name '*.sha256' -o -name '*.json' \) ! -type f)
+          [ -z "$bad" ] || { echo "not regular files: $bad" >&2; exit 1; }
+          {
+            echo "## $PINS"
+            echo
+            echo '```'
+            echo "--- DLLs ($out)"
+            find "$out" -maxdepth 1 -type f -name '*.dll' -printf '%f %s\n' | sort | while read -r name size; do
+              printf '%-24s %8s  %s\n' "$name" "$size" "$(sha256sum "$out/$name" | cut -d' ' -f1)"
+            done
+            echo
+            echo "--- release files (dist)"
+            find dist -maxdepth 1 -type f -name '*.tar.gz' -exec sha256sum {} +
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bs-arm64-${{ matrix.pins }}
+          path: |
+            repo/dist/*.tar.gz
+            repo/dist/*.sha256
+            repo/dist/bs-arm64-manifest.json
+          if-no-files-found: error
+          retention-days: 14

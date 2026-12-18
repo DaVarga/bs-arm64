@@ -27,6 +27,7 @@ package after checking its pinned SHA256. It requires no .NET SDK or local MonoM
 ```sh
 ./sdk-build.sh                 # everything
 ./sdk-build.sh steam-api dxvk  # selected steps
+./sdk-build.sh all package     # everything, then the release tarball
 ```
 
 | Step | What it does |
@@ -120,7 +121,7 @@ repository. Releases are built by hand.
 To build a release by hand, for every pin set:
 
 ```sh
-bash -n build.sh sdk-build.sh install/bs-arm64.sh && python3 -m unittest discover -s tests
+bash -n build.sh && bash -n sdk-build.sh && sh -n install/bs-arm64.sh && python3 -m unittest discover -s tests
 export BS_ARM64_VERSION=v0.1.0 BS_ARM64_REPO_URL=https://github.com/<owner>/bs-arm64
 ./sdk-build.sh && ./sdk-build.sh package
 for pins in proton/*.env; do t=$(basename "$pins" .env); BS_ARM64_PROTON=$t ./sdk-build.sh && BS_ARM64_PROTON=$t ./sdk-build.sh package; done
