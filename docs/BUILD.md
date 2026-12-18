@@ -156,10 +156,12 @@ between versions. When Steam updates "Proton 11.0 (ARM64)":
    Proton on the device, then add the tag to the `PROTON_TAGS` of that build's pin set.
 4. Otherwise add a pin set `proton/<tag>.env` (like `proton/proton-11.0-3.env`): `PROTON_TAG` the
    new tag, `WINE_COMMIT` and `DXVK_COMMIT` its submodule commits (`git ls-tree <tag> wine dxvk`),
-   `PROTON_TAGS` the new tag alone. Build it with `BS_ARM64_PROTON=<tag> ./build.sh`, check that the
-   patches still apply (the DXVK and OpenXR loader patches are skipped when they don't), test, and
-   package. The release then serves both the old and the new Proton versions. Drop a pin set once its
-   Proton versions are no longer worth serving.
+   `PROTON_TAGS` the new tag alone. Build it with `BS_ARM64_PROTON=<tag> ./build.sh`, test, and
+   package. The build resets the DXVK checkout to `DXVK_COMMIT` (OpenXR-SDK to its cloned commit)
+   and re-applies the patches whenever the tree differs from that patched state; it stops if a
+   patch no longer applies. Rebase patches in a separate clone: `build.sh` discards changes in
+   these checkouts. The release then serves both the old and the new Proton versions. Drop a pin
+   set once its Proton versions are no longer worth serving.
 
 `PROTON_TAG` is the Proton version the DLLs are built against; `PROTON_TAGS` lists the Proton
 versions the build works with. Only versions tested on the Steam Frame go into `PROTON_TAGS`.

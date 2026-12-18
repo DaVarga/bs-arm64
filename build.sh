@@ -68,6 +68,85 @@ open(sys.argv[1], 'wb').write(d)
 PY
 }
 
+# Stop unless <dir> is the top of its own git repository. A missing or broken .git would otherwise
+# make git use the enclosing bs-arm64 repository, and resetting that would discard local work.
+require_own_checkout() { # <dir>
+    local top
+    top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || top=
+    if [ -z "$top" ] || ! [ "$top" -ef "$1" ]; then
+        echo "$1 is not its own git checkout; delete it and run ./build.sh fetch" >&2
+        exit 1
+    fi
+}
+
+# Reset a git checkout (and its submodules) to a pinned commit, discarding earlier patches and any
+# other local change, so the patches always go onto clean, pinned sources.
+reset_checkout() { # <git checkout> <commit>
+    require_own_checkout "$1"
+    if ! git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null; then
+        echo "$2 is not in $1; delete that directory and run ./build.sh fetch" >&2
+        exit 1
+    fi
+    git -C "$1" checkout -q -f "$2"
+    git -C "$1" clean -q -fd
+    if [ -f "$1/.gitmodules" ]; then
+        git -C "$1" submodule update -q --init --recursive --force
+        git -C "$1" submodule foreach -q --recursive git clean -q -fd
+    fi
+}
+
+# Patch list entries: an absolute "<patch>" path (applied in the checkout), or "<subdir>:<patch>"
+# with a relative subdir (applied in that submodule).
+patch_file() { case $1 in /*) echo "$1" ;; *) echo "${1#*:}" ;; esac; }
+
+# Fingerprint of a patched checkout: the pinned commit, the patch list and contents, and the
+# tree's actual state (diff and untracked files, submodules included). Equal to the stored one only
+# if the tree is exactly what reset + patching produced, so an unchanged tree isn't reset and
+# rebuilt.
+checkout_state() { # <git checkout> <commit> <patch entry>...
+    local dir=$1 commit=$2 entry
+    shift 2
+    { echo "$commit"; git -C "$dir" rev-parse HEAD; printf '%s\n' "$@"
+      for entry in "$@"; do sha256sum "$(patch_file "$entry")"; done
+      git -C "$dir" diff HEAD --submodule=diff
+      git -C "$dir" status --porcelain --ignore-submodules=none
+      git -C "$dir" submodule foreach -q --recursive 'echo "$displaypath"; git status --porcelain'
+    } | sha256sum | cut -d' ' -f1
+}
+
+# Reset a checkout to <commit> and apply the patches, unless it is already in that state.
+patch_checkout() { # <git checkout> <commit> <patch entry>...
+    local dir=$1 commit=$2 stamp entry
+    shift 2
+    require_own_checkout "$dir"
+    stamp=$(git -C "$dir" rev-parse --absolute-git-dir)/bs-arm64-patched
+    if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$(checkout_state "$dir" "$commit" "$@")" ]; then
+        echo "patched sources up to date: ${dir#"$ROOT"/}"
+        return 0
+    fi
+    reset_checkout "$dir" "$commit"
+    for entry in "$@"; do
+        case $entry in
+            /*) apply_patch "$dir" "$entry" ;;
+            *) apply_patch "$dir/${entry%%:*}" "$(patch_file "$entry")" ;;
+        esac
+    done
+    checkout_state "$dir" "$commit" "$@" > "$stamp"
+}
+
+# A patch that no longer applies means the pinned source moved; building without it would ship an
+# unpatched DLL, so the build stops instead.
+apply_patch() { # <git checkout> <patch>
+    local dir=$1 patch=$2
+    require_own_checkout "$dir"
+    if ! git -C "$dir" apply --check "$patch" 2>/dev/null; then
+        echo "patch does not apply: ${patch#"$ROOT"/} (in $dir)" >&2
+        git -C "$dir" apply --check "$patch" || true
+        exit 1
+    fi
+    git -C "$dir" apply "$patch"
+}
+
 git_fetch_commit() { # <url> <commit|tag> <dir>
     local url=$1 rev=$2 dir=$3
     [ -d "$dir/.git" ] && return 0
@@ -139,7 +218,9 @@ step_wine_runtime() {
         git -C "$WINE" archive "$WINE_COMMIT" | tar x -C "$src"
         (cd "$src" && tools/make_specfiles >/dev/null)
         local patch
-        for patch in "$ROOT/patches/wine/"*.patch; do patch -d "$src" -p1 < "$patch"; done
+        # The source is a fresh copy of the pinned Wine, so a patch that needs fuzz is out of date:
+        # fail rather than apply hunks at a guessed position.
+        for patch in "$ROOT/patches/wine/"*.patch; do patch -d "$src" -p1 --fuzz=0 < "$patch"; done
         cp "$src/dlls/ucrtbase/ucrtbase.spec" "$src/dlls/ucrtbase/ucrtbs64.spec"
         (cd "$src" && autoreconf -f)
         (cd "$src/dlls/winevulkan" && python3 make_vulkan -x vk.xml -X video.xml)
@@ -243,7 +324,7 @@ step_steam_api() {
 step_openxr_loader() {
     log "openxr_loader.dll"
     local src=$DEPS/OpenXR-SDK b=$OBJ/openxr-loader
-    git -C "$src" apply --check "$ROOT/patches/openxr-loader/"*.patch 2>/dev/null && git -C "$src" apply "$ROOT/patches/openxr-loader/"*.patch
+    patch_checkout "$src" HEAD "$ROOT/patches/openxr-loader/"*.patch
     mkdir -p "$b"
     cat > "$b/toolchain.cmake" <<EOF
 set(CMAKE_SYSTEM_NAME Windows)
@@ -265,18 +346,14 @@ EOF
 step_dxvk() {
     log "DXVK (dxgi.dll, d3d11.dll)"
     local src=$DXVK b=$OBJ/dxvk
-    git -C "$src" apply --check "$ROOT/patches/dxvk/0001-libcxx-missing-includes.patch" 2>/dev/null &&
-        git -C "$src" apply "$ROOT/patches/dxvk/0001-libcxx-missing-includes.patch"
-    git -C "$src/subprojects/dxbc-spirv" apply --check "$ROOT/patches/dxvk/0002-dxbc-spirv-missing-include.patch" 2>/dev/null &&
-        git -C "$src/subprojects/dxbc-spirv" apply "$ROOT/patches/dxvk/0002-dxbc-spirv-missing-include.patch"
-    git -C "$src" apply --check "$ROOT/patches/dxvk/0003-discard-resolved-msaa.patch" 2>/dev/null &&
-        git -C "$src" apply "$ROOT/patches/dxvk/0003-discard-resolved-msaa.patch"
-    git -C "$src" apply --check "$ROOT/patches/dxvk/0005-keep-loaded-msaa-targets.patch" 2>/dev/null &&
-        git -C "$src" apply "$ROOT/patches/dxvk/0005-keep-loaded-msaa-targets.patch"
-    git -C "$src" apply --check "$ROOT/patches/dxvk/0006-msaa-store-makes-target-valid.patch" 2>/dev/null &&
-        git -C "$src" apply "$ROOT/patches/dxvk/0006-msaa-store-makes-target-valid.patch"
-    git -C "$src" apply --check "$ROOT/patches/dxvk/0007-fdm-skip-per-eye-copies.patch" 2>/dev/null &&
-        git -C "$src" apply "$ROOT/patches/dxvk/0007-fdm-skip-per-eye-copies.patch"
+    local p=$ROOT/patches/dxvk
+    patch_checkout "$src" "$DXVK_COMMIT" \
+        "$p/0001-libcxx-missing-includes.patch" \
+        "subprojects/dxbc-spirv:$p/0002-dxbc-spirv-missing-include.patch" \
+        "$p/0003-discard-resolved-msaa.patch" \
+        "$p/0005-keep-loaded-msaa-targets.patch" \
+        "$p/0006-msaa-store-makes-target-valid.patch" \
+        "$p/0007-fdm-skip-per-eye-copies.patch"
     cat > "$OBJ/dxvk-cross-aarch64.txt" <<EOF
 [binaries]
 c = '$CC'
