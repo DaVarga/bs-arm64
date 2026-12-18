@@ -112,25 +112,23 @@ manifest and replace it on the release with `gh release upload <tag> bs-arm64-ma
 A Proton version can't: the installer checks `PROTON_TAGS` in the tarball's own `versions.env`, so it
 needs a new release.
 
-[.github/workflows/release.yml](../.github/workflows/release.yml) does this on GitHub:
+This fork has no release workflow yet. As part of its supply-chain hardening, CI stays build-only:
+no workflow step, including the build code it fetches, runs with a token that can write to the
+repository. Releases are built by hand.
 
-- **Push a tag** `v*` → full build of every pin set, package, and a GitHub release with the tarballs,
-  their checksums and the manifest.
-- **Run it manually** (Actions → release → Run workflow) → build and package only. The tarballs are
-  attached to the run as an artifact, which is useful as a dry run before tagging.
+To build a release by hand, for every pin set:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+bash -n build.sh install/bs-arm64.sh && python3 -m unittest discover -s tests
+export BS_ARM64_VERSION=v0.1.0 BS_ARM64_REPO_URL=https://github.com/<owner>/bs-arm64
+./build.sh && ./build.sh package
+for pins in proton/*.env; do t=$(basename "$pins" .env); BS_ARM64_PROTON=$t ./build.sh && BS_ARM64_PROTON=$t ./build.sh package; done
 ```
 
-It runs on `ubuntu-24.04-arm`. If Arm runners aren't available for the repository, set the repository
-variable `BS_ARM64_RUNNER` to `ubuntu-24.04`. `deps/` is cached, keyed on `versions.env`,
-`proton/`, `patches/` and `build.sh`.
+Set `BS_ARM64_REPO_URL` to the repository the release is built from. It goes into `SOURCES.md`,
+the source offer for the LGPL parts, and otherwise defaults to the upstream repository.
 
-The workflow also runs the installer tests (`python3 -m unittest discover -s tests`) and checks that
-the tarball contains all three private runtime DLLs and the installer.
-
-When Valve updates Proton ARM64, follow the steps below and tag a new release.
+When Valve updates Proton ARM64, follow the steps below and build a new release.
 
 ## The installer
 
