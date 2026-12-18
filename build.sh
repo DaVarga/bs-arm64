@@ -514,7 +514,11 @@ cpu_family = 'aarch64'
 cpu = 'aarch64'
 endian = 'little'
 EOF
-    [ -f "$b/build.ninja" ] || meson setup --cross-file "$OBJ/dxvk-cross-aarch64.txt" --buildtype release -Dbuild_id=false "$b" "$src" >/dev/null
+    # DXVK's subprojects (dxbc-spirv, libdisplay-info) are git submodules pinned by its commit, so
+    # the build must use exactly those: fail rather than fetch a missing one from a wrap file, and
+    # never prefer a libdisplay-info found on the system.
+    [ -f "$b/build.ninja" ] || meson setup --cross-file "$OBJ/dxvk-cross-aarch64.txt" --buildtype release \
+        --wrap-mode=nodownload --force-fallback-for=libdisplay-info -Dbuild_id=false "$b" "$src" >/dev/null
     ninja -C "$b" >/dev/null
     cp "$b/src/dxgi/dxgi.dll" "$b/src/d3d11/d3d11.dll" "$OUT/"
 }
