@@ -119,6 +119,26 @@ require_own_checkout() { # <dir>
     fi
 }
 
+# Network commands get a few attempts: one dropped connection to GitHub has failed a whole CI build
+# before. A failed clone, fetch or ls-remote leaves nothing a second attempt would trip over, and
+# submodule update keeps what it already cloned. Wrap only plain commands, not shell functions:
+# set -e is suspended inside the && below, so a function's failing steps would go unnoticed. A
+# permanent error (a wrong pin) fails too, just after the waits.
+retry() { # <command...>
+    local attempt
+    for attempt in 1 2 3; do
+        "$@" && return 0
+        if [ "$attempt" = 3 ]; then
+            echo "giving up after 3 attempts: $(printf '%q ' "$@")" >&2
+            return 1
+        fi
+        echo "attempt $attempt of 3 failed: $(printf '%q ' "$@"); retrying in $((attempt * 30)) s" >&2
+        sleep $((attempt * 30))
+    done
+}
+# A transfer that stalls never times out by itself; abort it so retry gets a failure to act on.
+export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=120
+
 # Reset a git checkout (and its submodules) to a pinned commit, discarding earlier patches and any
 # other local change, so the patches always go onto clean, pinned sources.
 reset_checkout() { # <git checkout> <commit>
@@ -130,7 +150,7 @@ reset_checkout() { # <git checkout> <commit>
     git -C "$1" checkout -q -f "$2"
     git -C "$1" clean -q -fd
     if [ -f "$1/.gitmodules" ]; then
-        git -C "$1" submodule update -q --init --recursive --force
+        retry git -C "$1" submodule update -q --init --recursive --force
         git -C "$1" submodule foreach -q --recursive git clean -q -fd
     fi
 }
@@ -192,7 +212,7 @@ git_fetch_commit() { # <url> <commit|tag> <dir>
     [ -d "$dir/.git" ] && return 0
     git init -q "$dir"
     git -C "$dir" remote add origin "$url"
-    git -C "$dir" fetch -q --depth 1 origin "$rev"
+    retry git -C "$dir" fetch -q --depth 1 origin "$rev"
     git -C "$dir" checkout -q FETCH_HEAD
 }
 
@@ -213,7 +233,7 @@ require_head() { # <git checkout> <commit>
 check_tag() { # <name> <repository URL> <tag> <commit>
     local stamp=$DEPS/.bs-arm64-tag-$1 tagged
     [ "$(cat "$stamp" 2>/dev/null || true)" = "$2 $3 $4" ] && return 0
-    tagged=$(git ls-remote "$2" "refs/tags/$3" "refs/tags/$3^{}" |
+    tagged=$(retry git ls-remote "$2" "refs/tags/$3" "refs/tags/$3^{}" |
              awk -v t="refs/tags/$3" '$2 == t "^{}" { peeled = $1 } $2 == t { plain = $1 }
                                       END { print (peeled != "" ? peeled : plain) }') ||
         { echo "can't list the tags of $2" >&2; exit 1; }
@@ -246,7 +266,11 @@ require_sha256() { # <file> <sha256>
 fetch_file() { # <url> <dest> <sha256>
     local url=$1 dest=$2 sha=$3
     if [ ! -f "$dest" ]; then
-        curl -fsSL --proto '=https' --proto-redir '=https' --remove-on-error -o "$dest.tmp" "$url"
+        # curl's own retries, unlike retry(), skip permanent errors (a 404 from a wrong URL fails at
+        # once); the speed limit turns a stalled transfer into a retryable timeout.
+        curl -fsSL --proto '=https' --proto-redir '=https' --remove-on-error --connect-timeout 60 \
+            --retry 2 --retry-delay 30 --retry-connrefused --speed-limit 1024 --speed-time 60 \
+            -o "$dest.tmp" "$url"
         if ! printf '%s  %s\n' "$sha" "$dest.tmp" | sha256sum -c --status -; then
             echo "$url is $(sha256sum "$dest.tmp" | cut -d' ' -f1), not its pinned SHA-256 $sha" >&2
             rm -f "$dest.tmp"
@@ -267,9 +291,9 @@ step_fetch() {
     git_fetch_commit https://github.com/ValveSoftware/wine.git "$WINE_COMMIT" "$WINE"
     require_head "$WINE" "$WINE_COMMIT"
     if [ ! -d "$DXVK/.git" ]; then
-        git clone -q https://github.com/ValveSoftware/dxvk.git "$DXVK"
+        retry git clone -q https://github.com/ValveSoftware/dxvk.git "$DXVK"
         git -C "$DXVK" checkout -q "$DXVK_COMMIT"
-        git -C "$DXVK" submodule update -q --init --recursive
+        retry git -C "$DXVK" submodule update -q --init --recursive
     fi
     require_head "$DXVK" "$DXVK_COMMIT"
     local openxr=https://github.com/KhronosGroup/OpenXR-SDK.git
