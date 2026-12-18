@@ -1,9 +1,11 @@
 """The parts we may not redistribute, downloaded from Unity's servers into the cache:
 the Windows ARM64 player of the game's Unity version, and Unity's OpenXR plugin (ARM64)."""
+import http.client
 import shutil
 import struct
 import tarfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +29,7 @@ class Fetched:
 
 def fetch(cache: Path, engine: Engine, unity_src: str | None = None,
           openxr_src: str | None = None) -> Fetched:
-    """Fetch an engine's missing files; optionally read each package from a local path or HTTP(S) URL."""
+    """Fetch an engine's missing files; optionally read each package from a local path or HTTPS URL."""
     cache.mkdir(parents=True, exist_ok=True)
     player = cache / f"unity-{engine.version}"
     if not (player / PLAYER_VARIATION / "UnityPlayer.dll").is_file():
@@ -79,8 +81,45 @@ def fetch(cache: Path, engine: Engine, unity_src: str | None = None,
     return Fetched(player=player / PLAYER_VARIATION, openxr=openxr)
 
 
+# Downloads and their redirects must stay on HTTPS. Plain HTTP only to a server on this machine
+# (tests, or a local server the user runs on purpose), and a redirect may only go there from a
+# download that started there, so a remote server can't send the installer to a local service.
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _is_https(url: str) -> bool:
+    try:
+        return urllib.parse.urlsplit(url).scheme == "https"
+    except ValueError:
+        return False
+
+
+def _is_loopback_http(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return parts.scheme == "http" and parts.hostname in LOOPBACK
+    except ValueError:
+        return False
+
+
+def _https_or_loopback(url: str) -> bool:
+    return _is_https(url) or _is_loopback_http(url)
+
+
+class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not (_is_https(newurl) or (_is_loopback_http(req.full_url) and _is_loopback_http(newurl))):
+            raise urllib.error.URLError(f"refusing to follow a redirect to {newurl} (not HTTPS)")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsRedirects)
+
+
 def _open_source(source: str):
     if source.lower().startswith(("http://", "https://")):
+        if not _https_or_loopback(source):
+            raise Error(Code.DOWNLOAD_FAILED, f"refusing to download {source}: only HTTPS URLs are allowed")
         return _open(source)
     try:
         return Path(source).expanduser().open("rb")
@@ -90,10 +129,10 @@ def _open_source(source: str):
 
 def _open(url: str):
     try:
-        return urllib.request.urlopen(url, timeout=60)
+        return _OPENER.open(url, timeout=60)
     except urllib.error.HTTPError as e:
         # Say where a redirect went: some networks get sent to a mirror without the file (issue #18).
         where = f" (redirected to {e.url})" if e.url and e.url != url else ""
         raise Error(Code.DOWNLOAD_FAILED, f"downloading {url} failed: HTTP {e.code} {e.reason}{where}") from e
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, ValueError, OSError) as e:
         raise Error(Code.DOWNLOAD_FAILED, f"downloading {url} failed: {e}") from e

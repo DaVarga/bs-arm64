@@ -65,10 +65,10 @@ def parser() -> argparse.ArgumentParser:
                    help="launch: return at once, game output in /tmp/bs-arm64.log")
     p.add_argument("--debug", action="store_true", help="launch: Wine, DXVK, OpenXR and Steam API logging")
     p.add_argument("--unity-src", metavar="PATH_OR_URL",
-                   help="fetch/install: use a local Unity Windows Mono support .pkg or custom HTTP(S) URL; "
+                   help="fetch/install: use a local Unity Windows Mono support .pkg or custom HTTPS URL; "
                         "existing cached files are reused")
     p.add_argument("--openxr-src", metavar="PATH_OR_URL",
-                   help="fetch/install: use a local Unity OpenXR .tgz or custom HTTP(S) URL; "
+                   help="fetch/install: use a local Unity OpenXR .tgz or custom HTTPS URL; "
                         "existing cached files are reused")
     for name in ("artifacts", "cache", "prefix", "proton"):
         p.add_argument(f"--{name}", type=Path, metavar="DIR")

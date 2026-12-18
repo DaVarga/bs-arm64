@@ -3,6 +3,16 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
+## Unreleased
+
+### Security
+- `fetch`/`install` refuse a Unity package entry that would be written outside the cache (an
+  absolute path, `..`, or a symlinked folder), instead of writing it there.
+- Downloads are HTTPS only, and so are their redirects. Plain HTTP works only to a server on this
+  machine, and a redirect may only go there from a download that started there. A custom
+  `--unity-src`/`--openxr-src` URL or a mirror redirect that uses plain HTTP now fails with
+  `DOWNLOAD_FAILED`.
+
 ## [0.5.2] – 2026-12-13
 
 ### Added

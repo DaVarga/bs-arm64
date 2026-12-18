@@ -43,6 +43,18 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+class RedirectHandler(QuietHandler):
+    """/redirect sends the client to a plain-HTTP URL on another host."""
+
+    def do_GET(self):
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "http://example.invalid/package.pkg")
+            self.end_headers()
+            return
+        super().do_GET()
+
+
 class FetchFixture(Fixture):
     def setUp(self):
         super().setUp()
@@ -57,8 +69,8 @@ class FetchFixture(Fixture):
         self.write(self.package, xar_pkg(gzip.compress(cpio(self.members))))
 
     @contextmanager
-    def server(self):
-        handler = functools.partial(QuietHandler, directory=str(self.package.parent))
+    def server(self, handler_class=QuietHandler):
+        handler = functools.partial(handler_class, directory=str(self.package.parent))
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -123,6 +135,22 @@ class FetchTests(FetchFixture):
         self.assertEqual(error["code"], "DOWNLOAD_FAILED")
         self.assertIn(source, error["message"])
         self.assertIn("404", error["message"])
+
+    def test_plain_http_url_is_refused(self):
+        source = "http://example.invalid/package.pkg"
+        result = self.run_cli("fetch", "--unity-src", source, "--json", success=False)
+        error = self.json_lines(result)[-1]
+        self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+        self.assertIn("only HTTPS", error["message"])
+
+    def test_redirect_away_from_https_is_refused(self):
+        with self.server(RedirectHandler) as url:
+            result = self.run_cli("fetch", "--unity-src", url + "/redirect", "--json", success=False)
+        error = self.json_lines(result)[-1]
+        self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+        self.assertIn("not HTTPS", error["message"])
+        self.assertFalse(self.player.exists())
+        self.assertFalse(self.player.with_name(self.player.name + ".tmp").exists())
 
     def test_invalid_archive_reports_error_without_caching(self):
         for data in (b"not a package" * 4, b"short"):

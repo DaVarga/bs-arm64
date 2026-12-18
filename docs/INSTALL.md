@@ -47,7 +47,9 @@ Options: `--artifacts DIR`, `--cache DIR` (default `~/.cache/bs-arm64`), `--pref
 that instance's Unity engine; without one, for every engine the release supports.
 
 If Unity's download URL does not work on your connection, pass `--unity-src PATH_OR_URL` to
-`fetch` or `install` to read a local package or stream a custom HTTP(S) URL:
+`fetch` or `install` to read a local package or stream a custom HTTPS URL (plain HTTP only to a
+server on this machine; redirects must stay on HTTPS, or on this machine if the download started
+there):
 
 ```sh
 install/bs-arm64.sh fetch <instance> --unity-src ~/Downloads/UnitySetup-Windows-Mono-Support-for-Editor-6000.0.40f1.pkg

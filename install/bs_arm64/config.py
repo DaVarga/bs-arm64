@@ -21,8 +21,8 @@ class Setup:
     prefix: Prefix
     proton: Proton
     steam_root: Path
-    unity_src: str | None = None   # local .pkg path or custom HTTP(S) URL
-    openxr_src: str | None = None  # local .tgz path or custom HTTP(S) URL
+    unity_src: str | None = None   # local .pkg path or custom HTTPS URL
+    openxr_src: str | None = None  # local .tgz path or custom HTTPS URL
 
     @classmethod
     def create(cls, artifacts: Path | None = None, cache: Path | None = None,

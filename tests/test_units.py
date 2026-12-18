@@ -99,6 +99,26 @@ class UnityPkgTests(unittest.TestCase):
             self.assertFalse((Path(tmp) / "Variations/b").exists())
         self.assertEqual(progress[-1], (len(payload), len(payload)))
 
+    def test_rejects_a_wanted_path_leaving_the_output_dir(self):
+        payload = gzip.compress(cpio({"./Variations/a/../../escape.dll": b"outside"}))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            out.mkdir()
+            with self.assertRaises(ValueError):
+                unity_pkg.extract(io.BytesIO(xar_pkg(payload)), out, ["Variations/a/"])
+            self.assertFalse((Path(tmp) / "escape.dll").exists())
+
+    def test_rejects_writing_through_a_symlink(self):
+        payload = gzip.compress(cpio({"./Variations/a/x.dll": b"through symlink"}))
+        with tempfile.TemporaryDirectory() as tmp:
+            out, outside = Path(tmp) / "out", Path(tmp) / "outside"
+            out.mkdir()
+            outside.mkdir()
+            (out / "Variations").symlink_to(outside)
+            with self.assertRaises(ValueError):
+                unity_pkg.extract(io.BytesIO(xar_pkg(payload)), out, ["Variations/a/"])
+            self.assertFalse((outside / "a/x.dll").exists())
+
     def test_not_a_pkg(self):
         with self.assertRaises(ValueError), tempfile.TemporaryDirectory() as tmp:
             unity_pkg.extract(io.BytesIO(b"<html>404 Not Found</html>" + b"\0" * 32), Path(tmp), ["x"])

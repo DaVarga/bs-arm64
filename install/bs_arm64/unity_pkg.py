@@ -7,7 +7,7 @@ import struct
 import xml.etree.ElementTree as ET
 import zlib
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 CHUNK = 1 << 20
@@ -128,12 +128,20 @@ def extract(source: BinaryIO, out_dir: Path, paths: list[str],
         if tail:
             yield tail
 
+    root = out_dir.resolve()
     extracted = []
     for name, mode, data_chunks in _cpio_members(payload()):
         rel = name.removeprefix("./")
         if not any(rel.startswith(p) for p in paths) or (mode & 0o170000) != 0o100000:
             continue
-        dst = out_dir / rel
+        # A wanted entry must stay inside out_dir: no absolute path, no "..", nothing that
+        # resolves elsewhere (e.g. "<wanted>/../../.bashrc", which matches the prefix).
+        parts = PurePosixPath(rel).parts
+        if not parts or PurePosixPath(rel).is_absolute() or ".." in parts:
+            raise ValueError(f"unsafe path {name!r} in package")
+        dst = out_dir.joinpath(*parts)
+        if not dst.resolve().is_relative_to(root):
+            raise ValueError(f"unsafe path {name!r} in package")
         dst.parent.mkdir(parents=True, exist_ok=True)
         with dst.open("wb") as f:
             for chunk in data_chunks():
