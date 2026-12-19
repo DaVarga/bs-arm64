@@ -15,6 +15,11 @@ release notes).
   link timestamp.
 
 ### Security
+- `fetch`/`install` accept only Unity's own files: the Unity package, the OpenXR package, the
+  player files and the OpenXR DLL taken from them must match SHA-256 pins in `versions.env`, which
+  the `pin-unity` workflow derives from Unity's signed packages. That covers custom
+  `--unity-src`/`--openxr-src` sources and mirrors too. A cached file that no longer matches is
+  fetched again instead of installed. A package that doesn't match fails with `DOWNLOAD_FAILED`.
 - `fetch`/`install` refuse a Unity package entry that would be written outside the cache (an
   absolute path, `..`, or a symlinked folder), instead of writing it there.
 - Downloads are HTTPS only, and so are their redirects. Plain HTTP works only to a server on this

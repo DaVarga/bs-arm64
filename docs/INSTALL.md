@@ -63,12 +63,14 @@ which package this is.
 Use the **Windows Mono support package for the instance's Unity engine** (6000.0.40f1 for Beat Saber
 1.40.9 through 1.45.0, the only engine in this fork; `UNITY_VERSIONS` in `versions.env`). Keep
 the `.pkg` packed; the installer extracts only the required ARM64 player files into the usual cache.
-Existing cached files are reused even when `--unity-src` is supplied.
+Existing cached files are reused even when `--unity-src` is supplied, as long as they still match
+their pins (see below).
 Use `--openxr-src PATH_OR_URL` to supply the separate Unity OpenXR `.tgz` package, matching that
 engine's `UNITY_<engine>_OPENXR_VERSION` in `versions.env` (1.14.3 for 6000.0.40f1). The
 installer extracts and patches its ARM64 DLL as usual. A custom URL also works, e.g.
-`--openxr-src https://example.com/com.unity.xr.openxr-1.14.3.tgz`. Each option defaults to Unity's download URL when omitted, and each package
-is fetched only if its extracted files are missing from the cache.
+`--openxr-src https://example.com/com.unity.xr.openxr-1.14.3.tgz`. Each option defaults to Unity's
+download URL when omitted, and each package is fetched only if its extracted files are missing from
+the cache or no longer match their pins.
 
 With both packages supplied locally, `fetch` and `install` need no downloads:
 
@@ -76,6 +78,14 @@ With both packages supplied locally, `fetch` and `install` need no downloads:
 install/bs-arm64.sh fetch <instance> --unity-src /path/to/unity.pkg --openxr-src /path/to/com.unity.xr.openxr-1.14.3.tgz
 install/bs-arm64.sh install <instance> --unity-src /path/to/unity.pkg --openxr-src /path/to/com.unity.xr.openxr-1.14.3.tgz
 ```
+
+Whatever the source, the files must be exactly Unity's: `versions.env` pins the SHA-256 of each
+package (`UNITY_<engine>_PKG_SHA256`, `_OPENXR_TGZ_SHA256`), of the player files and the OpenXR DLL
+taken from them, and of the patched DLL. `fetch` and `install` check each package as it streams in
+and the cached files on every run; a package that doesn't match fails with `DOWNLOAD_FAILED` and
+nothing from it is kept, and a cached file that doesn't match is fetched again. The pins come from
+the `pin-unity` workflow (`.github/workflows/pin-unity.yml`), which checks Unity's signatures on the
+packages.
 
 ## What `install` changes
 

@@ -10,8 +10,9 @@ import unittest
 from contextlib import contextmanager
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from fixture import ENGINES, UNITY_VERSION, Fixture
+from fixture import ENGINES, NO_PIN, UNITY_VERSION, Fixture
 from test_units import cpio, xar_pkg
+from bs_arm64 import openxr_patch
 from bs_arm64.fetch import OPENXR_MEMBER, PLAYER_FILES, PLAYER_VARIATION
 
 
@@ -65,8 +66,13 @@ class FetchFixture(Fixture):
                         for name in PLAYER_FILES}
         self.write_package()
 
-    def write_package(self):
+    def write_package(self, *versions: str):
+        """Write the package and pin it for the instance's engine (or the given ones). The player
+        pins are the complete set, also when a test leaves a member out."""
         self.write(self.package, xar_pkg(gzip.compress(cpio(self.members))))
+        for version in versions or (UNITY_VERSION,):
+            self.pin_unity(version, PKG_SHA256=self.package.read_bytes(),
+                           PLAYER_SHA256S={name: b"custom player " + name.encode() for name in PLAYER_FILES})
 
     @contextmanager
     def server(self, handler_class=QuietHandler):
@@ -174,6 +180,60 @@ class FetchTests(FetchFixture):
         self.run_cli("fetch", "--unity-src", str(self.package))
         self.assert_cached()
 
+    # --- the SHA-256 pins (versions.env) --------------------------------------------------------
+
+    def test_package_that_does_not_match_its_pin_is_refused(self):
+        self.pin_unity(UNITY_VERSION, PKG_SHA256=NO_PIN)
+        for command in ("fetch", "install"):
+            with self.subTest(command=command):
+                result = self.run_cli(command, "--unity-src", str(self.package), "--no-mods", "--json", success=False)
+                error = self.json_lines(result)[-1]
+                self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+                self.assertIn("not the pinned", error["message"])
+                self.assertFalse(self.player.exists())
+                self.assertFalse(self.player.with_name(self.player.name + ".tmp").exists())
+        self.assertEqual((self.instance / "Beat Saber.exe").read_bytes(), b"original x64 player")
+
+    def test_player_file_that_does_not_match_its_pin_is_refused(self):
+        # A package that matches its own pin but carries another UnityPlayer.dll than pinned
+        self.members[f"./{PLAYER_VARIATION}/UnityPlayer.dll"] = b"other player"
+        self.write_package()
+        result = self.run_cli("fetch", "--unity-src", str(self.package), "--json", success=False)
+        error = self.json_lines(result)[-1]
+        self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+        self.assertIn("UnityPlayer.dll", error["message"])
+        self.assertFalse(self.player.exists())
+
+    def test_cache_that_does_not_match_its_pins_is_fetched_again(self):
+        self.run_cli("fetch", "--unity-src", str(self.package))
+        self.write(self.player / PLAYER_VARIATION / "UnityPlayer.dll", b"changed in the cache")
+        self.run_cli("install", "--unity-src", str(self.package), "--no-mods")
+        self.assert_cached()
+        self.assertEqual((self.instance / "UnityPlayer.dll").read_bytes(), b"custom player UnityPlayer.dll")
+        # With no source to fetch from again, install fails rather than use the changed file
+        self.write(self.player / PLAYER_VARIATION / "UnityPlayer.dll", b"changed in the cache")
+        self.package.unlink()
+        result = self.run_cli("install", "--unity-src", str(self.package), "--no-mods", "--json", success=False)
+        self.assertEqual(self.json_lines(result)[-1]["code"], "DOWNLOAD_FAILED")
+        self.assertEqual((self.instance / "UnityPlayer.dll").read_bytes(), b"custom player UnityPlayer.dll")
+
+    def test_engine_without_pins_is_refused(self):
+        self.pin_unity(UNITY_VERSION, PKG_SHA256="")
+        result = self.run_cli("fetch", "--unity-src", str(self.package), "--json", success=False)
+        error = self.json_lines(result)[-1]
+        self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+        self.assertIn("no SHA-256 pins", error["message"])
+        self.assertFalse(self.player.exists())
+
+    def test_incomplete_player_pins_are_refused(self):
+        self.pin_unity(UNITY_VERSION, PLAYER_SHA256S={"UnityPlayer.dll": b"custom player UnityPlayer.dll"})
+        result = self.run_cli("fetch", "--unity-src", str(self.package), "--json", success=False)
+        error = self.json_lines(result)[-1]
+        self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+        self.assertIn("not the player files", error["message"])
+        self.assertFalse(self.player.exists())
+
+
 class EngineFetchTests(FetchFixture):
     """fetch <instance> is for the instance's engine; without an instance, for every engine."""
 
@@ -187,6 +247,7 @@ class EngineFetchTests(FetchFixture):
         other_player = self.cache / f"unity-{other}"
         shutil.rmtree(other_player)
         self.set_game(other, "1.45.2_28848")
+        self.write_package(other)
         self.run_cli("fetch", "--unity-src", str(self.package))
         for name in PLAYER_FILES:
             self.assertEqual((other_player / PLAYER_VARIATION / name).read_bytes(),
@@ -208,7 +269,7 @@ class EngineFetchTests(FetchFixture):
         self.assertEqual(error["code"], "DOWNLOAD_FAILED")
         self.assertIn(f"Editor-{UNITY_VERSION}.pkg", error["message"])
         for name in PLAYER_FILES:
-            self.write(self.player / PLAYER_VARIATION / name, b"cached")
+            self.write(self.player / PLAYER_VARIATION / name, b"custom player " + name.encode())  # as pinned
         self.run_cli("fetch", instance=False)
 
     def test_package_without_instance_needs_the_instance(self):
@@ -230,11 +291,18 @@ class OpenXRFetchTests(FetchFixture):
         self.write_openxr_package()
 
     def write_openxr_package(self, member=OPENXR_MEMBER, dll=None):
+        """Write the .tgz and pin it, its DLL and (if the patcher takes it) the patched DLL."""
         data = openxr_dll() if dll is None else dll
         with tarfile.open(self.xr_package, "w:gz") as archive:
             info = tarfile.TarInfo(member)
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
+        try:
+            patched = openxr_patch.patch(data)
+        except (ValueError, struct.error):
+            patched = None
+        self.pin_unity(UNITY_VERSION, OPENXR_TGZ_SHA256=self.xr_package.read_bytes(), OPENXR_SHA256=data,
+                       OPENXR_PATCHED_SHA256=NO_PIN if patched is None else patched)
 
     def run_cli(self, command, *extra, **kwargs):
         # Both sources are local unless the test explicitly exercises an OpenXR URL.
@@ -303,6 +371,29 @@ class OpenXRFetchTests(FetchFixture):
         error = self.json_lines(result)[-1]
         self.assertEqual(error["code"], "DOWNLOAD_FAILED")
         self.assertIn("patching UnityOpenXR.dll", error["message"])
+        self.assertFalse(self.openxr.exists())
+
+    def test_openxr_package_that_does_not_match_its_pin_is_refused(self):
+        self.pin_unity(UNITY_VERSION, OPENXR_TGZ_SHA256=NO_PIN)
+        result = self.run_cli("fetch", "--unity-src", str(self.package), "--json", success=False)
+        error = self.json_lines(result)[-1]
+        self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+        self.assertIn("not the pinned", error["message"])
+        self.assertFalse(self.openxr.exists())
+
+    def test_openxr_cache_that_does_not_match_its_pin_is_fetched_again(self):
+        self.run_cli("fetch", "--unity-src", str(self.package))
+        self.openxr.write_bytes(b"changed in the cache")
+        self.run_cli("fetch", "--unity-src", str(self.package))
+        self.assert_patched()
+
+    def test_patched_openxr_that_does_not_match_its_pin_is_refused(self):
+        # The package and its DLL match their pins; the patcher's output doesn't
+        self.pin_unity(UNITY_VERSION, OPENXR_PATCHED_SHA256=NO_PIN)
+        result = self.run_cli("fetch", "--unity-src", str(self.package), "--json", success=False)
+        error = self.json_lines(result)[-1]
+        self.assertEqual(error["code"], "DOWNLOAD_FAILED")
+        self.assertIn("patched UnityOpenXR.dll", error["message"])
         self.assertFalse(self.openxr.exists())
 
 

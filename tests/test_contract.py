@@ -18,7 +18,8 @@ class ReleaseFixture(Fixture):
         shutil.copytree(ROOT / "install/bs_arm64", self.release / "bs_arm64",
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(ROOT / "install/bs-arm64.sh", self.release)
-        shutil.copy(ROOT / "versions.env", self.release)
+        self.pin_targets.append(self.release)   # versions.env with the fixture's Unity pins
+        self.write_pins()
         (self.release / "VERSION").write_text("v9.9.9\n")
         for name in ARTIFACTS:
             shutil.copy(self.artifacts / name, self.release)
@@ -136,7 +137,7 @@ class ProtonBuildTests(ReleaseFixture):
         # As build.sh package writes it: the override's lines replace versions.env's
         text = (ROOT / "proton" / override).read_text()
         keys = {line.split("=", 1)[0] for line in text.splitlines() if "=" in line and not line.startswith("#")}
-        base = [line for line in (ROOT / "versions.env").read_text().splitlines()
+        base = [line for line in self.pinned_versions_env().splitlines()
                 if line.startswith("#") or line.split("=", 1)[0] not in keys]
         (self.release / "versions.env").write_text("\n".join(base) + "\n" + text)
 

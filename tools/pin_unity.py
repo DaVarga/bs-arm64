@@ -18,6 +18,7 @@ they are only good from a run where everything passed. Names from the archives a
 
 usage: pin_unity.py <engine> <pkg> <tgz> <out dir> <x64 UnityPlayer.dll sha256> <x64 UnityOpenXR.dll sha256>
 """
+import dataclasses
 import hashlib
 import struct
 import sys
@@ -30,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "install"))
 from bs_arm64 import openxr_patch, unity_pkg  # noqa: E402
 from bs_arm64.fetch import OPENXR_MEMBER, PLAYER_FILES, PLAYER_VARIATION, openxr_url, player_url  # noqa: E402
-from bs_arm64.pins import Pins  # noqa: E402
+from bs_arm64.pins import Engine, Pins  # noqa: E402
 
 X64_PLAYER = "Variations/win64_player_nondevelopment_mono/UnityPlayer.dll"
 # Checksums the .pkg may use; xar also allows md5 and others that are too weak to rely on.
@@ -158,6 +159,11 @@ def safe_name(name: str) -> bool:
     return not any(ord(c) < 0x20 or ord(c) == 0x7f for c in name)
 
 
+def _sorted_players(engine: Engine) -> Engine:
+    """The engine with its player pins in one order, so the comparison ignores versions.env's order."""
+    return dataclasses.replace(engine, player_sha256s=tuple(sorted(engine.player_sha256s)))
+
+
 def engine_or_exit(version: str):
     engine = Pins.load().engine(version)
     if engine is None:
@@ -249,11 +255,29 @@ def main() -> int:
         print("result: FAIL (no pins printed)")
         return 1
     print("--- pins (versions.env)")
-    print(f"{key}_PKG_SHA256={pkg_sha256}")
-    print(f'{key}_PLAYER_SHA256S="' + " ".join(f"{name}={hashes[rel][0]}" for rel, name in player.items()) + '"')
-    print(f"{key}_OPENXR_TGZ_SHA256={tgz_sha256}")
-    print(f"{key}_OPENXR_SHA256={digests(arm64)[0]}")
-    print(f"{key}_OPENXR_PATCHED_SHA256={digests(openxr_patch.patch(arm64))[0]}")
+    computed = Engine(version, engine.changeset, engine.openxr_version,
+                      pkg_sha256=pkg_sha256,
+                      player_sha256s=tuple((name, hashes[rel][0]) for rel, name in player.items()),
+                      openxr_tgz_sha256=tgz_sha256,
+                      openxr_sha256=digests(arm64)[0],
+                      openxr_patched_sha256=digests(openxr_patch.patch(arm64))[0])
+    print(f"{key}_PKG_SHA256={computed.pkg_sha256}")
+    print(f'{key}_PLAYER_SHA256S="' + " ".join(f"{name}={sha}" for name, sha in computed.player_sha256s) + '"')
+    print(f"{key}_OPENXR_TGZ_SHA256={computed.openxr_tgz_sha256}")
+    print(f"{key}_OPENXR_SHA256={computed.openxr_sha256}")
+    print(f"{key}_OPENXR_PATCHED_SHA256={computed.openxr_patched_sha256}")
+    print()
+    # The installer refuses anything that differs from versions.env, so a difference here (e.g.
+    # after a change to openxr_patch, which changes the patched DLL's pin) would make every install
+    # fail: catch it here, where the workflow runs on every change to the installer.
+    if not engine.pinned():
+        print(f"versions.env: no pins for {version} yet; add the ones above once every check passed")
+    elif _sorted_players(computed) != _sorted_players(engine):
+        print(f"versions.env: its {version} pins DIFFER from the ones above; update them (after checking why)")
+        print("result: FAIL")
+        return 1
+    else:
+        print(f"versions.env: its {version} pins match the ones above")
     print()
     # Printed before the signature checks run (later steps and jobs), so the wording must not
     # invite copying the pins from a run whose signature checks then failed.

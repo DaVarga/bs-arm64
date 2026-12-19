@@ -49,6 +49,17 @@ class Engine:
     version: str          # as in the instance's globalgamemanagers, e.g. "6000.0.40f1"
     changeset: str        # part of the Unity player's download URL
     openxr_version: str   # com.unity.xr.openxr version whose ARM64 (UWP) plugin is used
+    # SHA-256 pins (versions.env, from the pin-unity workflow). Empty when versions.env has none:
+    # such an engine can be reported on, but fetch refuses it rather than install unchecked files.
+    pkg_sha256: str = ""                                # the Windows Mono support .pkg
+    player_sha256s: tuple[tuple[str, str], ...] = ()    # (player file, sha256) for each file used
+    openxr_tgz_sha256: str = ""                         # the com.unity.xr.openxr .tgz
+    openxr_sha256: str = ""                             # its ARM64 (UWP) UnityOpenXR.dll
+    openxr_patched_sha256: str = ""                     # that DLL after openxr_patch.patch()
+
+    def pinned(self) -> bool:
+        return all((self.pkg_sha256, self.player_sha256s, self.openxr_tgz_sha256,
+                    self.openxr_sha256, self.openxr_patched_sha256))
 
 
 @dataclass(frozen=True)
@@ -81,4 +92,10 @@ class Pins:
 
 def _engine(env: dict[str, str], version: str) -> Engine:
     key = "UNITY_" + version.replace(".", "_")
-    return Engine(version, env[f"{key}_CHANGESET"], env[f"{key}_OPENXR_VERSION"])
+    players = tuple(tuple(item.split("=", 1)) for item in env.get(f"{key}_PLAYER_SHA256S", "").split())
+    return Engine(version, env[f"{key}_CHANGESET"], env[f"{key}_OPENXR_VERSION"],
+                  pkg_sha256=env.get(f"{key}_PKG_SHA256", "").lower(),
+                  player_sha256s=tuple((name, sha.lower()) for name, sha in players),
+                  openxr_tgz_sha256=env.get(f"{key}_OPENXR_TGZ_SHA256", "").lower(),
+                  openxr_sha256=env.get(f"{key}_OPENXR_SHA256", "").lower(),
+                  openxr_patched_sha256=env.get(f"{key}_OPENXR_PATCHED_SHA256", "").lower())

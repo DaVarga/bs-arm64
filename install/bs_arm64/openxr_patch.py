@@ -1,5 +1,8 @@
 """Make Unity's UWP ARM64 UnityOpenXR.dll loadable in a desktop (Wine) process.
 
+The output is pinned (UNITY_<engine>_OPENXR_PATCHED_SHA256 in versions.env), so any change here that
+changes the patched bytes needs new pins: the pin-unity workflow fails until they are updated.
+
 Unity ships UnityOpenXR.dll for ARM64 only as a UWP (Windows Store app) build. It's the same code
 as a desktop build, but it imports three things a desktop process doesn't have:
 

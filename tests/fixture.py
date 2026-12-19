@@ -1,15 +1,23 @@
 """A fake device in a temp dir: HOME with Steam (reaper, user config), an ARM64 Proton whose wine,
 wineserver and proton are stubs, a Wine prefix, built artifacts, a filled download cache and a
 Beat Saber instance. Commands run through install/bs-arm64.sh, as BSManager runs them."""
+import hashlib
 import json
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "install/bs-arm64.sh"
+sys.path.insert(0, str(ROOT / "install"))
+from bs_arm64.fetch import PLAYER_FILES  # noqa: E402
+
+# A pin no test file matches: for packages a test never offers (the cached files are used instead).
+NO_PIN = "0" * 64
 PINS = dict(line.split("=", 1) for line in (ROOT / "versions.env").read_text().splitlines()
             if line and not line.startswith("#") and "=" in line)
 PROTON_TAGS = PINS["PROTON_TAGS"].strip('"').split()
@@ -96,7 +104,44 @@ class Fixture(unittest.TestCase):
         for name in ARTIFACTS:
             self.write(self.artifacts / name, b"new artifact " + name.encode())
 
+        # The installer runs from a copy whose versions.env pins the Unity files above instead of
+        # Unity's real ones (tests can't download those). Its code is the repository's, unchanged.
+        self.installer = self.root / "installer"
+        shutil.copytree(ROOT / "install/bs_arm64", self.installer / "bs_arm64",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(INSTALLER, self.installer)
+        self.pin_targets = [self.installer]
+        self.unity_pins: dict[str, str] = {}
+        for version, engine in ENGINES.items():
+            tag = b"" if version == UNITY_VERSION else version.encode() + b" "
+            self.pin_unity(version,
+                           PKG_SHA256=NO_PIN, OPENXR_TGZ_SHA256=NO_PIN, OPENXR_SHA256=NO_PIN,
+                           PLAYER_SHA256S={name: b"ARM64 unity " + tag + name.encode() for name in PLAYER_FILES},
+                           OPENXR_PATCHED_SHA256=b"ARM64 XR " + tag)
+
     # --- helpers ------------------------------------------------------------------------------
+
+    def pin_unity(self, version: str, **pins) -> None:
+        """Set UNITY_<version>_<NAME> pins in the installer copies' versions.env. A value is a pin,
+        the bytes to pin, or (PLAYER_SHA256S) a dict of player file -> bytes."""
+        key = "UNITY_" + version.replace(".", "_")
+        for name, value in pins.items():
+            if isinstance(value, dict):
+                value = " ".join(f"{file}={hashlib.sha256(data).hexdigest()}" for file, data in value.items())
+            elif isinstance(value, bytes):
+                value = hashlib.sha256(value).hexdigest()
+            self.unity_pins[f"{key}_{name}"] = value
+        self.write_pins()
+
+    def pinned_versions_env(self) -> str:
+        """The repository's versions.env with the test's Unity pins in place of the real ones."""
+        lines = [line for line in (ROOT / "versions.env").read_text().splitlines()
+                 if line.split("=", 1)[0] not in self.unity_pins]
+        return "\n".join(lines + [f'{key}="{value}"' for key, value in self.unity_pins.items()]) + "\n"
+
+    def write_pins(self) -> None:
+        for target in self.pin_targets:
+            (target / "versions.env").write_text(self.pinned_versions_env())
 
     @staticmethod
     def write(path: Path, data: bytes) -> None:
@@ -130,7 +175,7 @@ class Fixture(unittest.TestCase):
     def run_cli(self, command: str, *extra: str, success: bool = True, paths: bool = True,
                 env: dict | None = None, instance: bool = True) -> subprocess.CompletedProcess:
         """bash bs-arm64.sh <command> [<instance>] [--artifacts --cache --prefix --proton] <extra>"""
-        args = ["bash", str(INSTALLER), command, *([str(self.instance)] if instance else [])]
+        args = ["bash", str(self.installer / "bs-arm64.sh"), command, *([str(self.instance)] if instance else [])]
         if paths:
             args += ["--artifacts", str(self.artifacts), "--cache", str(self.cache),
                      "--prefix", str(self.prefix), "--proton", str(self.proton)]
