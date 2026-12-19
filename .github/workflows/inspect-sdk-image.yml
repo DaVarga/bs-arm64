@@ -117,30 +117,40 @@ jobs:
             fi
             echo
             stamp() { od -An -tu4 -j$(( $(od -An -tu4 -j60 -N4 "$1" | tr -d " ") + 8 )) -N4 "$1" | tr -d " "; }
-            repro() { # <name> <link command...>: two links 2 s apart must be identical, timestamp 0
-              local n=$1; shift
-              if "$@" -o "$n-1.dll" && sleep 2 && "$@" -o "$n-2.dll"; then
-                if cmp -s "$n-1.dll" "$n-2.dll"; then
-                  echo "identical; PE timestamp $(stamp "$n-1.dll") (want 0)"
-                  [ "$(stamp "$n-1.dll")" = 0 ] || fail=1
+            # Both links write the same path: a DLL embeds its own file name (export directory), so
+            # two differently named outputs always differ, whatever the timestamp flags do.
+            repro() { # <want timestamp> <link command...>: two links 2 s apart must be identical
+              local want=$1; shift
+              rm -f t.dll first.dll
+              if "$@" -o t.dll && mv t.dll first.dll && sleep 2 && "$@" -o t.dll; then
+                if cmp -s first.dll t.dll; then
+                  echo "identical; PE timestamp $(stamp t.dll) (want $want)"
+                  [ "$(stamp t.dll)" = "$want" ]
                 else
-                  echo "two links differ: the flag does not make this link reproducible"; fail=1
+                  echo "two links differ in $(cmp -l first.dll t.dll 2>/dev/null | wc -l) bytes; sizes $(wc -c < first.dll), $(wc -c < t.dll); PE timestamps $(stamp first.dll), $(stamp t.dll)"
+                  return 1
                 fi
               else
-                echo "link FAILED"; fail=1
+                echo "link FAILED"; return 1
               fi
             }
             echo "--- reproducible MinGW-style link (--no-insert-timestamp, as build.sh, CMake and"
             echo "    Meson link; with a build id, so the cmp also covers the debug directory)"
-            repro mingw aarch64-w64-mingw32-clang++ -O2 -shared -static \
-              -Wl,--build-id -Wl,--no-insert-timestamp dll.cpp
+            repro 0 aarch64-w64-mingw32-clang++ -O2 -shared -static \
+              -Wl,--build-id -Wl,--no-insert-timestamp dll.cpp || fail=1
             echo
             echo "--- reproducible MSVC-style link (-timestamp:0, as Wine links: lld-link with the flags"
             echo "    winegcc passes by default, and -WX so an unknown flag fails, as in the Wine configure test)"
             printf "__declspec(dllexport) int f(void) { return 1; }\n" > msvc.c
-            repro msvc aarch64-w64-mingw32-clang -target aarch64-windows -fuse-ld=lld --no-default-config \
+            repro 0 aarch64-w64-mingw32-clang -target aarch64-windows -fuse-ld=lld --no-default-config \
               -nostdlib -nodefaultlibs -shared -Wl,-noentry -Wl,-WX -Wl,-debug:dwarf -Wl,-build-id \
-              -Wl,-timestamp:0 msvc.c
+              -Wl,-timestamp:0 msvc.c || fail=1
+            echo
+            echo "--- SOURCE_DATE_EPOCH alone, no flag and no build id (COFF header only; information"
+            echo "    only, build.sh does not rely on it)"
+            export SOURCE_DATE_EPOCH=1700000000
+            repro 1700000000 aarch64-w64-mingw32-clang++ -O2 -shared -static dll.cpp || echo "(not honoured, or the link failed)"
+            unset SOURCE_DATE_EPOCH
             echo
             echo "result: $([ "$fail" = 0 ] && echo PASS || echo FAIL)"
             exit "$fail"

@@ -57,14 +57,15 @@ if [ "${BS_ARM64_SDK_IMAGE:-}" != "$PROTONSDK_IMAGE" ] || [ ! -x "$TC/bin/aarch6
 fi
 JOBS=$(nproc)
 # Reproducible output, so two builds of the same pins can be compared byte for byte. lld writes the
-# link time into PE files (COFF header, debug directory) and, in this toolchain, ignores
-# SOURCE_DATE_EPOCH for that (inspect-sdk-image run 50396257473 linked twice with it set and got
-# different files), so we ask it for 0 instead. The MinGW driver spells that --no-insert-timestamp;
-# it covers our own links, CMake and Meson. check_dlls.py (package step) proves no link missed it.
+# link time into PE files (COFF header, debug directory); we ask it for 0 with an explicit flag
+# rather than depend on how each linker version treats SOURCE_DATE_EPOCH. The MinGW driver spells
+# that --no-insert-timestamp; it covers our own links, CMake and Meson. check_dlls.py (package
+# step) proves no link missed it.
 REPRO_LDFLAGS=(-Wl,--no-insert-timestamp)
 # Wine links in MSVC style (lld-link), which only understands its own spelling of the same request.
 WINE_REPRO_LDFLAGS=(-Wl,-timestamp:0)
-# SOURCE_DATE_EPOCH (this repository's commit time) is for the other tools that honour it.
+# SOURCE_DATE_EPOCH (this repository's commit time) is exported for tools that embed a date. lld
+# honours it too, but the explicit zero-timestamp flags above take precedence for every link.
 SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)} ||
     { echo "can't read this repository's commit time; set SOURCE_DATE_EPOCH" >&2; exit 1; }
 [[ $SOURCE_DATE_EPOCH =~ ^[1-9][0-9]{0,9}$ ]] ||
