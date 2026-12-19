@@ -14,6 +14,37 @@ mods it is used with support those versions (see [Game versions](#game-versions)
 
 The game's engine and C# code both run natively. Only Proton's small `steam.exe` launcher stays x64.
 
+## Supply-chain hardening in this fork
+
+This fork builds the same runtime as upstream. It adds checks around every input that the build
+and the installer take from elsewhere. Upstream relies on reasonable defaults, such as "a commit
+fetched by id from GitHub belongs to the repository in the URL", "a download URL serves the
+expected file" and "the cache still holds what was downloaded". This fork replaces each of those
+assumptions with a check, so that a compromised mirror, fork, account or cache can't change what
+gets built or installed. It is defence in depth, not a judgement of upstream's code.
+
+What is trusted, and why: Valve's Proton SDK image, Valve's Proton, Wine and DXVK repositories,
+and what those pin (Valve ships them). Unity's files are trusted only through Unity's own
+signatures. Khronos' OpenXR-SDK and BSIPA are trusted through their maintainers' release tags.
+Everything else is pinned by hash or checked against one of those.
+
+| Input | Check in this fork |
+|---|---|
+| Build environment | Valve's Proton SDK image, pinned by digest; `build.sh` stops when started outside it ([docs/BUILD.md](docs/BUILD.md)) |
+| Proton, Wine, DXVK | Proton by commit, which must be Valve's release tag (checked online before first use); Wine and DXVK must be that commit's own submodules, since a commit fetched by id from GitHub can come from any fork of the repository |
+| OpenXR-SDK, BSIPA | By commit, which must be the maintainers' release tag |
+| DXVK's subprojects | Only the submodules its commit pins; Meson may not download or substitute others |
+| Unity Mono sources, MonoMod.Core | SHA-256 pins, checked before a download is kept |
+| Patches | Must apply without fuzz onto clean copies of the pinned sources |
+| Build output | Plain ARM64 native DLLs only, the full Steam API exported, and link timestamps of 0 so that two builds of the same pins can be compared byte for byte |
+| CI | Runs with no token permissions, checks out the pushed commit with plain git, uses actions pinned by commit, and uploads only the release tarballs it built (no Unity files). Releases are made by hand, with no workflow holding write access |
+| Installer downloads | HTTPS only, redirects included (plain HTTP only to this machine); package entries can't be written outside the cache |
+| Unity's player and OpenXR plugin | Installed only when they match SHA-256 pins in `versions.env`. The [pin-unity](.github/workflows/pin-unity.yml) workflow derives those pins after checking Unity's Apple installer signature (pkgutil), its Authenticode signature with a pinned certificate, and the engine version. Custom sources and the cache are checked the same way |
+
+Not covered: the game files Steam installs, mods (audit those separately), and the device's OS.
+The BSManager links in this README are upstream's; this fork's releases are built from this
+repository.
+
 ## Results on the Steam Frame
 
 Beat Saber 1.44.1, the same replay (STARLIGHT, Expert+) five times on each build, 2160 × 2160 per eye
@@ -110,6 +141,7 @@ bug report, paste the output of `./bs-arm64.sh doctor <instance>`. To build it y
 - [docs/BUILD.md](docs/BUILD.md): building and releasing
 - [docs/UPSTREAM.md](docs/UPSTREAM.md): bugs in other projects we work around
 - [docs/LEGAL.md](docs/LEGAL.md): licenses, and what may or may not be redistributed
+- [Supply-chain hardening](#supply-chain-hardening-in-this-fork): what this fork checks, and why
 
 ## License
 
