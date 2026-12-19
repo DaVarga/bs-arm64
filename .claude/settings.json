@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Bash(git push *)",
+      "Bash(gh workflow run *)",
+      "Bash(gh run rerun *)",
+      "Bash(gh release create *)",
+      "Bash(gh release upload *)",
+      "Bash(gh release edit *)",
+      "Bash(gh release delete *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh issue create *)",
+      "Bash(gh repo sync *)",
+      "Bash(gh secret *)",
+      "PowerShell(git push *)",
+      "PowerShell(gh workflow run *)",
+      "PowerShell(gh run rerun *)",
+      "PowerShell(gh release create *)",
+      "PowerShell(gh release upload *)",
+      "PowerShell(gh release edit *)",
+      "PowerShell(gh release delete *)",
+      "PowerShell(gh pr create *)",
+      "PowerShell(gh pr merge *)",
+      "PowerShell(gh issue create *)",
+      "PowerShell(gh repo sync *)",
+      "PowerShell(gh secret *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-remote-writes.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
