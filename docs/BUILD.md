@@ -181,6 +181,9 @@ versions the build works with. Only versions tested on the Steam Frame go into `
   builds of the same pins can be compared byte for byte. `build.sh` links with
   `--no-insert-timestamp` (`-timestamp:0` for Wine, which links MSVC-style); `src/check_dlls.py`
   catches any link that missed it.
+- The release tarball of one commit and version is byte-identical on every build: file times are
+  the commit time (`SOURCE_DATE_EPOCH`), owner, order and permissions are fixed, and gzip stores no
+  timestamp or name. `SOURCES.md` names the commit, so another commit gives a different tarball.
 - `steam_api64.dll` must export every function the Steamworks SDK headers declare (all `S_API`
   declarations except the separate encrypted-app-ticket library), plus the older SDKs' entry
   points. The `steam-api` step checks the SDK functions (`src/steam-api/check_exports.py`).

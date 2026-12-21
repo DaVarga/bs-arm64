@@ -36,7 +36,7 @@ Everything else is pinned by hash or checked against one of those.
 | DXVK's subprojects | Only the submodules its commit pins; Meson may not download or substitute others |
 | Unity Mono sources, MonoMod.Core | SHA-256 pins, checked before a download is kept |
 | Patches | Must apply without fuzz onto clean copies of the pinned sources |
-| Build output | Plain ARM64 native DLLs only, the full Steam API exported, and link timestamps of 0 so that two builds of the same pins can be compared byte for byte |
+| Build output | Plain ARM64 native DLLs only, the full Steam API exported, and link timestamps of 0 so that two builds of the same pins can be compared byte for byte; the release tarballs of one commit and version are byte-identical too |
 | CI | Runs with no token permissions, checks out the pushed commit with plain git, uses actions pinned by commit, and uploads only the release tarballs it built (no Unity files). Releases are made by hand, with no workflow holding write access |
 | Installer downloads | HTTPS only, redirects included (plain HTTP only to this machine); package entries can't be written outside the cache |
 | Unity's player and OpenXR plugin | Installed only when they match SHA-256 pins in `versions.env`. The [pin-unity](.github/workflows/pin-unity.yml) workflow derives those pins after checking Unity's Apple installer signature (pkgutil), its Authenticode signature with a pinned certificate, and the engine version. Custom sources and the cache are checked the same way |

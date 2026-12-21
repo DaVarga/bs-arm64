@@ -12,7 +12,8 @@ release notes).
   tab offers only 1.44.1; other 6000.0.40f1 versions install with `bs-arm64.sh`.
 - The native DLLs are linked without a link time (their PE timestamps are 0), so two builds of the
   same pins can be compared byte for byte. `./sdk-build.sh package` refuses a DLL with a non-zero
-  link timestamp.
+  link timestamp. The release tarballs of one commit and version are byte-identical too: file
+  times are the commit time, permissions are normalised and gzip stores no timestamp.
 
 ### Security
 - `fetch`/`install` accept only Unity's own files: the Unity package, the OpenXR package, the

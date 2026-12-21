@@ -683,7 +683,13 @@ EOF
 
     (cd "$stage" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -d '\n' sha256sum > "$dist/SHA256SUMS.tmp")
     mv "$dist/SHA256SUMS.tmp" "$stage/SHA256SUMS"
-    tar -C "$dist" --owner=0 --group=0 --numeric-owner --sort=name -czf "$dist/$name.tar.gz" "$name"
+    # Byte-reproducible for one commit and version, so a release can be rebuilt and compared. The
+    # format is pinned because pax would record access and change times; modes are normalised
+    # because the builder's umask and setgid parent directories would otherwise leak into them.
+    tar -C "$dist" --format=gnu --sort=name --owner=0 --group=0 --numeric-owner \
+        --mtime="@$SOURCE_DATE_EPOCH" --mode='a-st,u=rwX,go=rX' -cf - "$name" |
+        gzip -n -9 > "$dist/$name.tar.gz.tmp"
+    mv "$dist/$name.tar.gz.tmp" "$dist/$name.tar.gz"
     (cd "$dist" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 
     # Read by BSManager: which Proton and Beat Saber versions this release was tested with, and the
