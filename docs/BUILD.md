@@ -123,7 +123,7 @@ after syncing upstream 0.5.3. The first heading of `CHANGELOG.md` decides what a
 
 | Pushed branch | First CHANGELOG heading | Result |
 |---|---|---|
-| `master` | `## [0.5.2.1] – 2026-12-30`, not yet tagged | Release `v0.5.2.1` after the maintainer approves |
+| `master` | `## [0.5.2.1] – 2026-12-21`, not yet tagged | Release `v0.5.2.1` after the maintainer approves |
 | `master` | `## Unreleased`, or a version already tagged | Nothing (no build) |
 | `hardening` | any | Dry run: everything but publishing; the run summary shows what would be published |
 | `release-test` | an untagged version | Draft release, to test publishing (delete it afterwards) |

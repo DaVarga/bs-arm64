@@ -3,7 +3,14 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
-## Unreleased
+This supply-chain-hardened fork's releases are upstream's version plus a fork revision (e.g.
+0.5.2.1). Entries up to 0.5.2 are upstream's releases (DaVarga/bs-arm64) and link there.
+
+## [0.5.2.1] – 2026-12-21
+
+Tested on the Steam Frame with Proton 11.0-3 (the `proton-11.0-3` build): the game starts, first-time
+setup works, a song plays and recentring works, without mods. These DLLs are byte-identical to the
+ones tested. Mods and the 11.0-2c/2e build haven't been tested on the Frame in this fork yet.
 
 ### Added
 - A release workflow (`release.yml`). Pushing a new CHANGELOG version to master builds every pin
@@ -25,8 +32,17 @@ release notes).
   same pins can be compared byte for byte. `./sdk-build.sh package` refuses a DLL with a non-zero
   link timestamp. The release tarballs of one commit and version are byte-identical too: file
   times are the commit time, permissions are normalised and gzip stores no timestamp.
+- Building needs Valve's Proton SDK image (pinned by digest, `./sdk-build.sh`); `build.sh` refuses
+  to run outside it. The toolchain is the image's llvm-mingw instead of a downloaded prebuilt one,
+  and `MonoPosixHelper.dll` is built with the zlib bundled in Valve's Wine (`licenses/` and
+  `SOURCES.md` change accordingly).
 
 ### Security
+- Every source and package the build fetches is pinned by commit or SHA-256 and checked before
+  use. Proton must be Valve's release tag, Wine and DXVK must be that commit's own submodules,
+  OpenXR-SDK and BSIPA must be their maintainers' release tags, DXVK builds only from its pinned
+  subprojects, and a patch that doesn't apply stops the build. See the README's "Supply-chain
+  hardening in this fork".
 - `fetch`/`install` accept only Unity's own files: the Unity package, the OpenXR package, the
   player files and the OpenXR DLL taken from them must match SHA-256 pins in `versions.env`, which
   the `pin-unity` workflow derives from Unity's signed packages. That covers custom
@@ -329,6 +345,7 @@ Steam, OpenXR on SteamVR and BSIPA mods.
   Harmony can patch.
 - Release packaging and GitHub workflow; the installer refuses other Proton builds.
 
+[0.5.2.1]: https://github.com/KShizuko/bs-arm64/releases/tag/v0.5.2.1
 [0.5.2]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.2
 [0.5.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.1
 [0.5.0]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.0
