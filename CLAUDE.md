@@ -13,7 +13,9 @@ what this fork checks; keep it accurate when a check changes.
 - `install/bs_arm64/`: the installer; `tests/`: its tests (run the real CLI against fakes)
 - `tools/pin_unity.py` + `.github/workflows/pin-unity.yml`: derive the Unity SHA-256 pins
 - `.github/workflows/`: `build.yml` (tests, build and package; its artifacts are the release
-  tarballs, which hold no Unity files), `inspect-sdk-image.yml` (toolchain probes), `pin-unity.yml`
+  tarballs, which hold no Unity files), `inspect-sdk-image.yml` (toolchain probes), `pin-unity.yml`,
+  `release.yml` (master: attested release of a new CHANGELOG version; hardening: dry run;
+  release-test: draft release)
 
 ## Trust model (don't weaken)
 
@@ -26,8 +28,13 @@ what this fork checks; keep it accurate when a check changes.
 - A commit fetched by id from GitHub can come from any fork in the network: pin commits that are
   release tags (`check_tag`) or gitlinks of an already-checked commit (`check_proton_submodules`).
 - Checks fail closed. No skip flags, env overrides or "trust on first use" for any pin.
-- No secrets and no write tokens in CI: workflows keep `permissions: {}`, actions are pinned by
-  full commit SHA, and Unity's files never leave a runner (the repo is public; artifacts are too).
+- No secrets in CI, and workflows keep `permissions: {}`. The only exceptions are in release.yml:
+  plan reads the release environment (`actions: read`), attest gets only the OIDC token and
+  attestation write, and publish gets `contents: write` (plus `actions: read`). Publish
+  runs in the protected `release` environment, only after the maintainer's approval, and runs no
+  repository code: only the artifact download, `git ls-remote`, `jq` and `gh`, on the files we built.
+- Actions are pinned by full commit SHA, and Unity's files never leave a runner (the repo is public,
+  and so are its artifacts).
 
 ## Commands
 
@@ -45,6 +52,10 @@ what this fork checks; keep it accurate when a check changes.
   BSManager fork.
 - Before each commit, have a fresh reviewer agent review the staged diff adversarially; fix
   blockers and should-fixes first.
+- This is a permanent fork, never upstreamed. Its versions are upstream's version plus a fork
+  revision (`0.5.2.1`, `0.5.2.2`, then `0.5.3.1` after syncing upstream 0.5.3), never `-hN`
+  suffixes. To release, rename CHANGELOG's `## Unreleased` to `## [x.y.z.n] – YYYY-MM-DD`. The
+  maintainer then fast-forwards master to `hardening` (no squash, no rebase-merge).
 - Never write to GitHub (pushes, tags, workflow runs and re-runs, releases, PRs, issues, comments,
   repository settings): the maintainer does that. `.claude/settings.json` and
   `.claude/hooks/guard-remote-writes.sh` enforce it as a guardrail. Read-only `gh` (view, list, logs,

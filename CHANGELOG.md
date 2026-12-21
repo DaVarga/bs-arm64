@@ -5,6 +5,13 @@ release notes).
 
 ## Unreleased
 
+### Added
+- A release workflow (`release.yml`). Pushing a new CHANGELOG version to master builds every pin
+  set twice and requires byte-identical files. It attests the tarballs and the manifest (build
+  provenance) and publishes the release only after the maintainer approves. Pushes to `hardening`
+  run the same steps as a dry run. Versions are upstream's plus this fork's revision, e.g.
+  `0.5.2.1`. Check a release with `gh attestation verify` (docs/BUILD.md).
+
 ### Changed
 - This fork supports Unity 6000.0.40f1 only and is pinned to Beat Saber 1.44.1 (`BS_VERSIONS`), the
   newest version with the mods it is used with. `install` and `fetch` refuse 1.45.1 through 1.46.0

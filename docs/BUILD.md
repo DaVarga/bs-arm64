@@ -110,20 +110,87 @@ and mod support only for those BSIPA versions:
 | `protonVersions` | The Proton versions the release works with (`PROTON_TAGS` of every pin set, each tested on the Steam Frame), and for each the release asset to install (`artifact`). Read by BSManager after 1.6.0-frame.5 to pick the tarball. |
 | `unityVersions`, `bsVersions`, `bsipaVersions` | The tested Unity engines, Beat Saber and BSIPA versions. |
 
-A Beat Saber or BSIPA version tested after the release can be added without a new build: edit the
-manifest and replace it on the release with `gh release upload <tag> bs-arm64-manifest.json --clobber`.
-A Proton version can't: the installer checks `PROTON_TAGS` in the tarball's own `versions.env`, so it
-needs a new release.
+The manifest is attested along with the tarballs, so it is never replaced on a published release.
+A Beat Saber, BSIPA or Proton version tested after a release ships as a new fork revision. A new
+Proton version needs a new build anyway, because the installer checks `PROTON_TAGS` in the
+tarball's own `versions.env`.
 
-This fork has no release workflow yet. As part of its supply-chain hardening, CI stays build-only:
-no workflow step, including the build code it fetches, runs with a token that can write to the
-repository. Releases are built by hand.
+### Release workflow
 
-To build a release by hand, for every pin set:
+[release.yml](../.github/workflows/release.yml) builds releases; nobody builds them by hand.
+Versions are upstream's version plus this fork's revision: `0.5.2.1`, `0.5.2.2`, … and `0.5.3.1`
+after syncing upstream 0.5.3. The first heading of `CHANGELOG.md` decides what a run does:
+
+| Pushed branch | First CHANGELOG heading | Result |
+|---|---|---|
+| `master` | `## [0.5.2.1] – 2026-12-30`, not yet tagged | Release `v0.5.2.1` after the maintainer approves |
+| `master` | `## Unreleased`, or a version already tagged | Nothing (no build) |
+| `hardening` | any | Dry run: everything but publishing; the run summary shows what would be published |
+| `release-test` | an untagged version | Draft release, to test publishing (delete it afterwards) |
+
+Every push to these branches starts a run; there is no path filter. A run first runs the syntax checks
+and installer tests, then builds each pin set twice, in two fresh clones at the same path. It stops
+if any release file differs between the two builds. It then attests the tarballs and the manifest
+(build provenance, signed through Sigstore). Only the `publish` job can write to the repository. It
+runs in the `release` environment and waits for approval. It runs no repository code (only the
+artifact download, `git ls-remote`, `jq` and `gh`) and creates the tag on the commit that was
+built. Both `plan` and `publish` refuse a release in these cases:
+
+- the version isn't newer than the newest release, since BSManager installs `releases/latest`;
+- the `release` environment is missing, has no required reviewer or no branch limit. GitHub would
+  create a missing environment without protection and publish without waiting. Plan also refuses
+  "Prevent self-review", which would leave the run waiting for an approval that can never come.
+
+Attestation happens before approval, so a rejected or failed master run is attested too. A version
+that was rejected is never reused: fix the problem and release the next revision.
+
+To release:
+
+1. On `hardening`, rename `## Unreleased` to `## [x.y.z.n] – YYYY-MM-DD` and push. The dry run
+   shows `master would release vx.y.z.n` and the files.
+2. Fast-forward master: `git push origin hardening:master`. Don't squash or rebase-merge, so that
+   master's commit is the one the dry run built.
+3. Approve the `publish` job in the Actions tab.
+
+One-time repository settings (Settings → Environments, Rules):
+
+- Environment `release`: you as required reviewer, and deployment branches limited to `master`.
+  Leave "Prevent self-review" off: you push and approve, so you could never approve your own run.
+  For the draft test, add `release-test` and push a commit whose first CHANGELOG heading is an
+  untagged version newer than the newest release (e.g. the release commit, before it goes to
+  master): `git push origin hardening:release-test`. Approve, check the draft, then delete the
+  draft and the branch, and remove `release-test` from the environment again.
+- A branch ruleset for `master`: no force pushes, no deletion. Don't require pull requests: that
+  would block the fast-forward push.
+- A tag ruleset for `v*`: no updates and no deletion. Creation must stay allowed, because the
+  `publish` job creates the tag.
+- GitHub's immutable releases setting, if the repository offers it: published assets and their tags
+  can then no longer change.
+- Approve within 30 days: the attested files are kept that long, and the run must be repeated
+  after that.
+
+#### Checking a release
+
+Download the tarball **from the release page** (or `gh release download v<version> -R <owner>/bs-arm64`)
+and run both checks. The attestation must name this repository, `release.yml` and `refs/heads/master`.
+Dry-run and draft builds name another branch, so they don't pass. A rejected master run passes this
+check too, which is why the file must come from the published release:
+
+```sh
+sha256sum -c bs-arm64-<version>-<proton>.tar.gz.sha256
+gh attestation verify bs-arm64-<version>-<proton>.tar.gz -R <owner>/bs-arm64 \
+  --signer-workflow <owner>/bs-arm64/.github/workflows/release.yml --source-ref refs/heads/master \
+  --deny-self-hosted-runners
+```
+
+On Windows, `Get-FileHash` gives the SHA-256 to compare with the `.sha256` file. The same check
+works for `bs-arm64-manifest.json`.
+
+To build the same files by hand (for testing; releases come from the workflow), for every pin set:
 
 ```sh
 bash -n build.sh && bash -n sdk-build.sh && sh -n install/bs-arm64.sh && python3 -m unittest discover -s tests
-export BS_ARM64_VERSION=v0.1.0 BS_ARM64_REPO_URL=https://github.com/<owner>/bs-arm64
+export BS_ARM64_VERSION=v0.5.2.1 BS_ARM64_REPO_URL=https://github.com/<owner>/bs-arm64
 ./sdk-build.sh && ./sdk-build.sh package
 for pins in proton/*.env; do t=$(basename "$pins" .env); BS_ARM64_PROTON=$t ./sdk-build.sh && BS_ARM64_PROTON=$t ./sdk-build.sh package; done
 ```

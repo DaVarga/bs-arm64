@@ -23,6 +23,9 @@ new local branch off `hardening`; the maintainer pushes.
    - Changes to anything this fork removed or replaced (the release workflow, the toolchain
      download, unpinned fetches): adapt the intent to this fork's mechanism, or leave it out and
      say why in the summary.
+   - Upstream's `.github/workflows/release.yml` shares its path with this fork's write-capable
+     release workflow. Never cherry-pick or copy changes to that file; this fork's version is
+     maintained here only (`.claude/rules/workflows.md`).
    - Anything that fetches, downloads or executes something new: it needs a pin and a check in
      the same change, as build.sh does for its other inputs.
 3. Bring changes in with `git cherry-pick -x <sha>` (the `-x` keeps the upstream reference), one
@@ -39,8 +42,9 @@ new local branch off `hardening`; the maintainer pushes.
    - README "Supply-chain hardening" table and CHANGELOG "Unreleased" still accurate.
 5. Have a fresh reviewer agent review each ticket's diff adversarially before committing.
 6. Summarize for the maintainer: what came in, what was adapted, what was left out and why. Note
-   which workflows the push will run (build, inspect-sdk-image, pin-unity), and that pin-unity
-   must stay green when anything under `install/bs_arm64/` changed.
+   which workflows the push will run (build, inspect-sdk-image, pin-unity, and the release dry
+   run on `hardening`), and that pin-unity must stay green when anything under `install/bs_arm64/`
+   changed. Syncing upstream x.y.z makes the next release `x.y.z.1`: note it for the CHANGELOG.
 
 Never merge upstream wholesale (`git merge upstream/master`): it would bring back removed
 workflows and unpinned fetches without review.
