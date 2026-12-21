@@ -591,7 +591,10 @@ step_package() {
     require_head "$DEPS/bsipa" "$BSIPA_COMMIT"
     local version=${BS_ARM64_VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}
     local name=bs-arm64-$version-$PROTON_TAG dist=$ROOT/dist
-    local stage=$dist/$name repo=${BS_ARM64_REPO_URL:-https://github.com/DaVarga/bs-arm64}
+    local stage=$dist/$name repo=${BS_ARM64_REPO_URL:-https://github.com/KShizuko/bs-arm64}
+    # SOURCES.md and the release notes build GitHub links and `gh -R` arguments from it.
+    [[ $repo =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && $repo != *.git ]] ||
+        { echo "BS_ARM64_REPO_URL must be https://github.com/<owner>/<repo> (got '$repo')" >&2; exit 1; }
     local bs_range="${BS_VERSIONS%% *}"
     [ "${BS_VERSIONS%% *}" = "${BS_VERSIONS##* }" ] || bs_range="${BS_VERSIONS%% *}–${BS_VERSIONS##* }"
     log "package $name"
@@ -747,8 +750,8 @@ release that lists it. GE-Proton isn't supported.
 
 ## Install
 
-Easiest: the **ARM64 tab** of the Steam Frame BSManager fork
-(https://github.com/DaVarga/bs-manager) installs this release for you. By hand:
+Install by hand. The ARM64 tab of upstream's Steam Frame BSManager fork installs upstream's
+releases, not this one.
 
 Work on a **copy** of your instance (BSManager can duplicate instances).
 
@@ -766,6 +769,18 @@ For a bug report, paste the output of \`./bs-arm64.sh doctor <instance>\`.
 Without mod support: \`install --no-mods\` (engine only), or \`launch --no-mods\` to start one
 time without mods. If you (re)install BSIPA afterwards, run \`install\` again. See \`docs/INSTALL.md\` for every file it
 touches.
+
+## Check this release
+
+The tarballs and the manifest carry a build-provenance attestation from this repository's
+release workflow. Download them from this release page, then:
+
+\`\`\`sh
+sha256sum -c <tarball>.sha256
+gh attestation verify <tarball> -R ${repo#https://github.com/} \\
+  --signer-workflow ${repo#https://github.com/}/.github/workflows/release.yml \\
+  --source-ref refs/heads/master --deny-self-hosted-runners
+\`\`\`
 
 ## Known issues
 

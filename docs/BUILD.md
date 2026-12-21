@@ -196,7 +196,7 @@ for pins in proton/*.env; do t=$(basename "$pins" .env); BS_ARM64_PROTON=$t ./sd
 ```
 
 Set `BS_ARM64_REPO_URL` to the repository the release is built from. It goes into `SOURCES.md`,
-the source offer for the LGPL parts, and otherwise defaults to the upstream repository.
+the source offer for the LGPL parts, and otherwise defaults to this fork's repository.
 
 When Valve updates Proton ARM64, follow the steps below and build a new release.
 

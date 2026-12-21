@@ -13,10 +13,14 @@ release notes).
   `0.5.2.1`. Check a release with `gh attestation verify` (docs/BUILD.md).
 
 ### Changed
+- The release notes, README and docs point at this fork's releases and say how to check them. The
+  release notes no longer recommend upstream's BSManager ARM64 tab, which installs upstream's
+  releases. A hand build's `SOURCES.md` defaults to this fork's repository, and `package` refuses
+  a `BS_ARM64_REPO_URL` that isn't `https://github.com/<owner>/<repo>`.
 - This fork supports Unity 6000.0.40f1 only and is pinned to Beat Saber 1.44.1 (`BS_VERSIONS`), the
   newest version with the mods it is used with. `install` and `fetch` refuse 1.45.1 through 1.46.0
-  (Unity 6000.3.19f1) with `UNSUPPORTED_ENGINE`; `uninstall` still works on them. BSManager's ARM64
-  tab offers only 1.44.1; other 6000.0.40f1 versions install with `bs-arm64.sh`.
+  (Unity 6000.3.19f1) with `UNSUPPORTED_ENGINE`; `uninstall` still works on them. A launcher reading
+  this fork's manifest offers only 1.44.1; other 6000.0.40f1 versions install with `bs-arm64.sh`.
 - The native DLLs are linked without a link time (their PE timestamps are 0), so two builds of the
   same pins can be compared byte for byte. `./sdk-build.sh package` refuses a DLL with a non-zero
   link timestamp. The release tarballs of one commit and version are byte-identical too: file

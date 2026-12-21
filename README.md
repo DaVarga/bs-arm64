@@ -1,14 +1,15 @@
 # bs-arm64: native ARM64 Beat Saber on Proton
 
 > [!NOTE]
-> The easiest way to get this running on your Frame is the Frame-compatible BSManager fork, which
-> installs it with one click.
-> **[How to install on the Steam Frame](https://github.com/DaVarga/bs-manager/blob/bs-arm64/docs/steam-frame.md)**
+> This is a supply-chain-hardened fork; install its releases by hand ([Quick start](#quick-start)).
+> The ARM64 tab of upstream's Steam Frame BSManager fork installs upstream's releases, not this
+> fork's.
 
 Run Beat Saber as a **native Windows ARM64** program on ARM64 Linux under Proton, tested on the
 **Steam Frame**, instead of emulating the x64 build with FEX. This fork is pinned to Beat Saber 1.44.1
 (Unity 6000.0.40f1, the newest version with the mods it is used with); other 6000.0.40f1 versions
-(1.40.9 through 1.45.0) install too with `bs-arm64.sh`, but BSManager's ARM64 tab offers only 1.44.1.
+(1.40.9 through 1.45.0) install too with `bs-arm64.sh`, but a launcher reading this fork's
+manifest offers only 1.44.1.
 Unity 6000.3.19f1 (1.45.1 through 1.46.0) is supported upstream; this fork leaves it out until the
 mods it is used with support those versions (see [Game versions](#game-versions)).
 
@@ -42,8 +43,7 @@ Everything else is pinned by hash or checked against one of those.
 | Unity's player and OpenXR plugin | Installed only when they match SHA-256 pins in `versions.env`. The [pin-unity](.github/workflows/pin-unity.yml) workflow derives those pins after checking Unity's Apple installer signature (pkgutil), its Authenticode signature with a pinned certificate, and the engine version. Custom sources and the cache are checked the same way |
 
 Not covered: the game files Steam installs, mods (audit those separately), and the device's OS.
-The BSManager links in this README are upstream's; this fork's releases are built from this
-repository.
+To check a release, see [docs/BUILD.md](docs/BUILD.md#checking-a-release).
 
 ## Results on the Steam Frame
 
@@ -116,12 +116,9 @@ replacement, built from source here. See [docs/ARCHITECTURE.md](docs/ARCHITECTUR
 
 ## Quick start
 
-With a launcher: the [BSManager fork](https://github.com/DaVarga/bs-manager)'s **ARM64 tab** installs
-the release matching your Proton version (see the note at the top).
-
-By hand, on the device, with **Proton 11.0 (ARM64)** installed from Steam (Library → Tools): download
+On the device, with **Proton 11.0 (ARM64)** installed from Steam (Library → Tools): download
 the release tarball for your Proton version from the
-[releases page](https://github.com/DaVarga/bs-arm64/releases), then:
+[releases page](https://github.com/KShizuko/bs-arm64/releases), then:
 
 ```sh
 tar xf bs-arm64-*.tar.gz && cd bs-arm64-*/

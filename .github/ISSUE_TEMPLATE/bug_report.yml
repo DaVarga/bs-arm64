@@ -30,8 +30,11 @@ body:
     id: installer
     attributes:
       label: Installed with
+      description: >-
+        Upstream's BSManager ARM64 tab installs upstream's releases; report problems with those
+        upstream.
       options:
-        - BSManager fork (ARM64 tab)
+        - A launcher (BSManager ARM64 tab) with this fork's release
         - install/bs-arm64.sh
     validations:
       required: true
@@ -41,7 +44,7 @@ body:
       label: Installed mods
       description: >-
         Mod names and versions, or "none". Say if the problem also happens without mods
-        (ARM64 tab without Mod support, or an empty `Plugins` folder).
+        (`install --no-mods`, or an empty `Plugins` folder).
     validations:
       required: true
   - type: textarea
