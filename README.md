@@ -7,7 +7,7 @@
 
 Run Beat Saber as a **native Windows ARM64** program on ARM64 Linux under Proton, tested on the
 **Steam Frame**, instead of emulating the x64 build with FEX. Every game version on Unity 6000.0.40f1
-or 6000.3.19f1 works, which means 1.40.9 through 1.46.0 (see [Game versions](#game-versions)).
+or 6000.3.19f1 works, which means 1.40.9 through 1.47.0 (see [Game versions](#game-versions)).
 
 The game's engine and C# code both run natively. Only Proton's small `steam.exe` launcher stays x64.
 
@@ -44,6 +44,12 @@ area follows your eyes. Steam's default strength is mild; `FDM_DEBUG=enable,hi` 
 AssetBundleLoadingTools' **Enable Multi-Pass Rendering** turns foveated rendering off. Check it when
 you copy `UserData` over from a Windows install.
 
+> [!WARNING]
+> On the Steam Frame with SteamOS 0.5.12 / SteamVR 2.19.7, enabling Foveated Rendering causes
+> intermittent ~0.5 s OpenXR session drops (`FOCUSED -> SYNCHRONIZED`) and pause-menu interrupts in
+> Beat Saber, in both the native ARM64 and x64/FEX builds. Keep it off until Valve fixes the FDM
+> injection layer.
+
 ## What works
 
 | Area | Status |
@@ -51,7 +57,7 @@ you copy `UserData` over from a Windows install.
 | Menu, maps (official), audio, visuals | ✅ |
 | Steam (login, ownership, platform init, online services) | ✅ |
 | OpenXR on SteamVR, controllers, recenter | ✅ |
-| Mods: BSIPA 4.3.7 or 4.3.8 + Harmony (tested: SiraUtil, BSML, SongCore, BS Utils) | ✅ on 1.41.1 – 1.44.1; BeatMods has no mods for 1.45.x yet (see [Game versions](#game-versions)) |
+| Mods: BSIPA 4.3.7 or 4.3.8 + Harmony (tested: SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer) | ✅ on 1.41.1 – 1.44.1 and 1.47.0; BSIPA 4.3.8 loads on 1.43.0 – 1.47.0, BeatMods has mods for 1.45.3 – 1.47.0 (see [Game versions](#game-versions)) |
 | Burst-compiled code | ⚠️ runs as managed code (no ARM64 Burst library) |
 | LIV mixed-reality capture | ❌ not available |
 
@@ -59,8 +65,8 @@ you copy `UserData` over from a Windows install.
 
 The native runtime depends on the game's Unity engine, not on its version. The installer reads the
 engine from the instance and downloads that engine's ARM64 player. Every version in the table was
-tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3: without BSIPA to the main menu, and with
-BSIPA through a whole level:
+tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3, except 1.47.0 with 11.0-3 only: without
+BSIPA to the main menu, and with BSIPA through a whole level:
 
 | Beat Saber | Unity | Without mods | With mods |
 |---|---|---|---|
@@ -69,8 +75,9 @@ BSIPA through a whole level:
 | 1.41.1 – 1.44.1 | 6000.0.40f1 | ✅ | ✅ |
 | 1.44.2 – 1.45.0 | 6000.0.40f1 | ✅ | BeatMods has no mods for these versions yet; BSIPA 4.3.7 loads |
 | 1.45.1 – 1.46.0 | 6000.3.19f1 | ✅ | BeatMods has no mods for these versions yet; BSIPA 4.3.7 loads. Unofficial ports built for 1.45.1 load on 1.45.2 |
+| 1.47.0 | 6000.3.19f1 | ✅ | ✅ BSIPA 4.3.8, SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer; custom map played |
 
-On 1.45.1 through 1.46.0, Unity's OpenXR plugin is one version older than the one the game ships, because
+On 1.45.1 through 1.47.0, Unity's OpenXR plugin is one version older than the one the game ships, because
 Unity stopped publishing an ARM64 build of it (see
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#openxr)).
 
