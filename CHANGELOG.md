@@ -3,7 +3,7 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
-## [Unreleased]
+## [0.5.3] – 2026-12-29
 
 ### Added
 - Beat Saber 1.47.0 ([#31](https://github.com/DaVarga/bs-arm64/pull/31), thanks jenrik). It is still a
@@ -304,6 +304,7 @@ Steam, OpenXR on SteamVR and BSIPA mods.
   Harmony can patch.
 - Release packaging and GitHub workflow; the installer refuses other Proton builds.
 
+[0.5.3]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.3
 [0.5.2]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.2
 [0.5.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.1
 [0.5.0]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.0
