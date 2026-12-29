@@ -6,9 +6,9 @@ release notes).
 ## [Unreleased]
 
 ### Added
-- Beat Saber 1.47.0. It is still a Unity
-  6000.3.19f1 game and ships the same UnityOpenXR, openxr_loader, LIV_Bridge and Steamworks SDK 1.61
-  binaries as 1.46.0, so the existing engine pins cover it (`BS_VERSIONS`). Tested on the Frame with
+- Beat Saber 1.47.0 ([#31](https://github.com/DaVarga/bs-arm64/pull/31), thanks jenrik). It is still a
+  Unity 6000.3.19f1 game and ships the same UnityOpenXR, openxr_loader, LIV_Bridge and Steamworks SDK
+  1.61 binaries as 1.46.0, so the existing engine pins cover it (`BS_VERSIONS`). Tested on the Frame with
   Proton 11.0-3, including BSIPA 4.3.8, SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer, a
   custom map, and Rock Mixtape 2 with its new environment.
 

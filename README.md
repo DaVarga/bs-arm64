@@ -45,10 +45,9 @@ AssetBundleLoadingTools' **Enable Multi-Pass Rendering** turns foveated renderin
 you copy `UserData` over from a Windows install.
 
 > [!WARNING]
-> On the Steam Frame with SteamOS 0.5.12 / SteamVR 2.19.7, enabling Foveated Rendering causes
-> intermittent ~0.5 s OpenXR session drops (`FOCUSED -> SYNCHRONIZED`) and pause-menu interrupts in
-> Beat Saber, in both the native ARM64 and x64/FEX builds. Keep it off until Valve fixes the FDM
-> injection layer.
+> Reported on SteamOS 0.5.12 / SteamVR 2.19.7: with Foveated Rendering on, the OpenXR session drops for
+> about 0.5 s now and then and the game pauses, in both the native ARM64 and the x64 (FEX) build. If
+> your game pauses by itself, turn Foveated Rendering off.
 
 ## What works
 
@@ -57,7 +56,7 @@ you copy `UserData` over from a Windows install.
 | Menu, maps (official), audio, visuals | ✅ |
 | Steam (login, ownership, platform init, online services) | ✅ |
 | OpenXR on SteamVR, controllers, recenter | ✅ |
-| Mods: BSIPA 4.3.7 or 4.3.8 + Harmony (tested: SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer) | ✅ on 1.41.1 – 1.44.1 and 1.47.0; BSIPA 4.3.8 loads on 1.43.0 – 1.47.0, BeatMods has mods for 1.45.3 – 1.47.0 (see [Game versions](#game-versions)) |
+| Mods: BSIPA 4.3.7 or 4.3.8 + Harmony (tested: SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer) | ✅ on 1.41.1 – 1.44.1 and 1.47.0; for the versions in between see [Game versions](#game-versions) |
 | Burst-compiled code | ⚠️ runs as managed code (no ARM64 Burst library) |
 | LIV mixed-reality capture | ❌ not available |
 
@@ -73,8 +72,9 @@ BSIPA to the main menu, and with BSIPA through a whole level:
 | 1.40.8 and older | 2022.3.33f1 | ❌ the installer refuses it | |
 | 1.40.9 – 1.40.13 | 6000.0.40f1 | ✅ | BeatMods has no mods for these versions |
 | 1.41.1 – 1.44.1 | 6000.0.40f1 | ✅ | ✅ |
-| 1.44.2 – 1.45.0 | 6000.0.40f1 | ✅ | BeatMods has no mods for these versions yet; BSIPA 4.3.7 loads |
-| 1.45.1 – 1.46.0 | 6000.3.19f1 | ✅ | BeatMods has no mods for these versions yet; BSIPA 4.3.7 loads. Unofficial ports built for 1.45.1 load on 1.45.2 |
+| 1.44.2 – 1.45.0 | 6000.0.40f1 | ✅ | BSIPA 4.3.7 loads; BeatMods has almost only libraries for these versions |
+| 1.45.1 – 1.45.2 | 6000.3.19f1 | ✅ | BSIPA 4.3.7 loads; BeatMods has almost only libraries for these versions. Unofficial ports built for 1.45.1 load on 1.45.2 |
+| 1.45.3 – 1.46.0 | 6000.3.19f1 | ✅ | BSIPA 4.3.7 loads; BeatMods has mods for these versions, not tested here yet |
 | 1.47.0 | 6000.3.19f1 | ✅ | ✅ BSIPA 4.3.8, SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer; custom map played |
 
 On 1.45.1 through 1.47.0, Unity's OpenXR plugin is one version older than the one the game ships, because
