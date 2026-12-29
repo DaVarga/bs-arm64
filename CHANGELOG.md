@@ -9,8 +9,10 @@ release notes).
 - Beat Saber 1.47.0 ([#31](https://github.com/DaVarga/bs-arm64/pull/31), thanks jenrik). It is still a
   Unity 6000.3.19f1 game and ships the same UnityOpenXR, openxr_loader, LIV_Bridge and Steamworks SDK
   1.61 binaries as 1.46.0, so the existing engine pins cover it (`BS_VERSIONS`). Tested on the Frame with
-  Proton 11.0-3, including BSIPA 4.3.8, SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer, a
-  custom map, and Rock Mixtape 2 with its new environment.
+  Proton 11.0-2c, 11.0-2e and 11.0-3: a whole level and a custom map with BSIPA 4.3.8 and 56 packages
+  from BeatMods, among them SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer, Counters+ and
+  CustomSabersLite. Rock Mixtape 2 with its new environment and ScoreSaber 3.5.7 were tested with
+  11.0-3 only.
 
 ## [0.5.2] – 2026-12-13
 

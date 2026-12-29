@@ -64,7 +64,7 @@ you copy `UserData` over from a Windows install.
 
 The native runtime depends on the game's Unity engine, not on its version. The installer reads the
 engine from the instance and downloads that engine's ARM64 player. Every version in the table was
-tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3, except 1.47.0 with 11.0-3 only: without
+tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3: without
 BSIPA to the main menu, and with BSIPA through a whole level:
 
 | Beat Saber | Unity | Without mods | With mods |
@@ -75,7 +75,7 @@ BSIPA to the main menu, and with BSIPA through a whole level:
 | 1.44.2 – 1.45.0 | 6000.0.40f1 | ✅ | BSIPA 4.3.7 loads; BeatMods has almost only libraries for these versions |
 | 1.45.1 – 1.45.2 | 6000.3.19f1 | ✅ | BSIPA 4.3.7 loads; BeatMods has almost only libraries for these versions. Unofficial ports built for 1.45.1 load on 1.45.2 |
 | 1.45.3 – 1.46.0 | 6000.3.19f1 | ✅ | BSIPA 4.3.7 loads; BeatMods has mods for these versions, not tested here yet |
-| 1.47.0 | 6000.3.19f1 | ✅ | ✅ BSIPA 4.3.8, SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer; custom map played |
+| 1.47.0 | 6000.3.19f1 | ✅ | ✅ BSIPA 4.3.8, SiraUtil, BSML, SongCore, BS Utils, HitScoreVisualizer, Counters+, CustomSabersLite, ScoreSaber 3.5.7 (11.0-3 only); custom map played |
 
 On 1.45.1 through 1.47.0, Unity's OpenXR plugin is one version older than the one the game ships, because
 Unity stopped publishing an ARM64 build of it (see
