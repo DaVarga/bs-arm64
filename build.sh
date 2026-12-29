@@ -243,7 +243,11 @@ step_steam_api() {
 step_openxr_loader() {
     log "openxr_loader.dll"
     local src=$DEPS/OpenXR-SDK b=$OBJ/openxr-loader
-    git -C "$src" apply --check "$ROOT/patches/openxr-loader/"*.patch 2>/dev/null && git -C "$src" apply "$ROOT/patches/openxr-loader/"*.patch
+    # One by one, so a tree that already has the first patches gets the new ones
+    local p
+    for p in "$ROOT/patches/openxr-loader/"*.patch; do
+        if git -C "$src" apply --check "$p" 2>/dev/null; then git -C "$src" apply "$p"; fi
+    done
     mkdir -p "$b"
     cat > "$b/toolchain.cmake" <<EOF
 set(CMAKE_SYSTEM_NAME Windows)
@@ -277,6 +281,8 @@ step_dxvk() {
         git -C "$src" apply "$ROOT/patches/dxvk/0006-msaa-store-makes-target-valid.patch"
     git -C "$src" apply --check "$ROOT/patches/dxvk/0007-fdm-skip-per-eye-copies.patch" 2>/dev/null &&
         git -C "$src" apply "$ROOT/patches/dxvk/0007-fdm-skip-per-eye-copies.patch"
+    git -C "$src" apply --check "$ROOT/patches/dxvk/0008-fdm-skip-two-eye-copy.patch" 2>/dev/null &&
+        git -C "$src" apply "$ROOT/patches/dxvk/0008-fdm-skip-two-eye-copy.patch"
     cat > "$OBJ/dxvk-cross-aarch64.txt" <<EOF
 [binaries]
 c = '$CC'

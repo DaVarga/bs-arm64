@@ -166,3 +166,17 @@ fovea's detail is lost (issue #16). Patch `0007-fdm-skip-per-eye-copies.patch` m
 passes into a layer of an array image, while `FDM_DEBUG` enables the layer, with the layer's own
 "skip this pass" struct (sType 1000, read from the layer binary; the layer removes it from the
 chain). The stereo eye pass is not affected. `BS_ARM64_FDM_PER_EYE=1` turns the marking off.
+
+Beat Saber 1.44.2 and later (URP) always render into an intermediate image and copy it into the
+swapchain in one pass for both eyes. Patch `0008-fdm-skip-two-eye-copy.patch` marks that pass too; it
+is recognized by its missing depth buffer.
+
+## Focus loss while a song loads
+
+When the game submits no frames for a moment, as when it loads a song, SteamVR shows its passthrough
+and takes the OpenXR focus away until frames arrive again. Beat Saber 1.47.0 pauses on focus loss, also
+at the start of a level, so songs started paused. Patch `openxr-loader/0002-hold-focus-loss-after-stall.patch`
+holds the `FOCUSED` → `VISIBLE` event back for up to 3 s if it comes during a frame gap of more than
+40 ms or within 1.5 s after one. If the focus returns in that time, the game sees neither event;
+otherwise it gets the event late. A focus loss without a stall is passed on at once.
+`BS_ARM64_FOCUS_HOLD=0` turns this off.

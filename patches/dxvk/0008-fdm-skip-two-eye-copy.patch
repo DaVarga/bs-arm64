@@ -1,0 +1,17 @@
+diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
+index 7b4154c..3f77d90 100644
+--- a/src/dxvk/dxvk_context.cpp
++++ b/src/dxvk/dxvk_context.cpp
+@@ -5796,7 +5796,11 @@ namespace dxvk {
+     renderingInfo.renderArea.extent = VkExtent2D { fbSize.width, fbSize.height };
+     renderingInfo.layerCount = fbSize.layers;
+ 
+-    if (fbSize.layers == 1u && framebufferInfo.getColorTarget(0).view != nullptr && fdmInjectionEnabled()) {
++    // Beat Saber 1.44.2 and later (URP) copy the finished image into the swapchain in one pass for
++    // both eyes. That copy has no depth buffer, unlike the eye pass.
++    bool isCopy = fbSize.layers == 1u || framebufferInfo.getDepthTarget().view == nullptr;
++
++    if (isCopy && framebufferInfo.getColorTarget(0).view != nullptr && fdmInjectionEnabled()) {
+       const auto& colorImage = framebufferInfo.getColorTarget(0).view->image()->info();
+ 
+       if (colorImage.numLayers > 1u && colorImage.sampleCount == VK_SAMPLE_COUNT_1_BIT)

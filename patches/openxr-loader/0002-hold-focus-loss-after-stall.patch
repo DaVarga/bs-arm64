@@ -1,0 +1,134 @@
+diff --git a/src/loader/loader_core.cpp b/src/loader/loader_core.cpp
+index 3adb0ae..72e70fb 100644
+--- a/src/loader/loader_core.cpp
++++ b/src/loader/loader_core.cpp
+@@ -25,6 +25,7 @@
+ 
+ #include <openxr/openxr.h>
+ 
++#include <atomic>
+ #include <cstring>
+ #include <memory>
+ #include <mutex>
+@@ -712,6 +713,100 @@ LoaderXrTermSetDebugUtilsObjectNameEXT(XrInstance instance, const XrDebugUtilsOb
+ }
+ XRLOADER_ABI_CATCH_FALLBACK
+ 
++// bs-arm64: when the game stops submitting frames for a moment (loading a song), SteamVR shows its
++// passthrough and takes the focus away until the next frames arrive, 0.1 to 2 s later. Beat Saber
++// 1.47.0 then starts the song paused. After such a stall, hold the FOCUSED -> VISIBLE event back; if
++// the focus returns, the game sees neither event. A loss that lasts is delivered late, and one without
++// a stall (dashboard, headset taken off) at once. BS_ARM64_FOCUS_HOLD=0 turns this off.
++namespace focus_hold {
++constexpr uint64_t kStallMs = 40;     // longest normal time between two frames
++constexpr uint64_t kRecentMs = 1500;  // how long after a stall a focus loss is blamed on it
++constexpr uint64_t kHoldMs = 3000;  // the longest one seen on the Frame took 1.8 s
++
++std::atomic<PFN_xrPollEvent> next_poll_event{nullptr};
++std::atomic<PFN_xrEndFrame> next_end_frame{nullptr};
++std::atomic<uint64_t> last_frame{0};  // last frame with something in it
++std::atomic<uint64_t> last_stall{0};  // end of the last stall
++
++std::mutex event_mutex;
++bool focused = false, holding = false, queued = false;
++uint64_t held_since = 0;
++XrEventDataBuffer held_event, queued_event;
++
++uint64_t Now() { return GetTickCount64(); }
++
++bool Enabled() {
++    static const bool enabled = PlatformUtilsGetEnv("BS_ARM64_FOCUS_HOLD") != "0";
++    return enabled;
++}
++
++bool StalledRecently(uint64_t now) {
++    const uint64_t frame = last_frame, stall = last_stall;
++    return (frame != 0 && now > frame + kStallMs) || (stall != 0 && now < stall + kRecentMs);
++}
++
++XRAPI_ATTR XrResult XRAPI_CALL EndFrame(XrSession session, const XrFrameEndInfo *info) {
++    const XrResult result = next_end_frame.load()(session, info);
++    if (XR_SUCCEEDED(result) && info != nullptr && info->layerCount > 0) {
++        const uint64_t now = Now(), before = last_frame.exchange(now);
++        if (before != 0 && now > before + kStallMs) last_stall = now;
++    }
++    return result;
++}
++
++XRAPI_ATTR XrResult XRAPI_CALL PollEvent(XrInstance instance, XrEventDataBuffer *event) {
++    const PFN_xrPollEvent poll = next_poll_event;
++    std::lock_guard<std::mutex> lock(event_mutex);
++    if (event != nullptr && queued) {
++        *event = queued_event;
++        queued = false;
++        return XR_SUCCESS;
++    }
++    for (;;) {
++        const XrResult result = poll(instance, event);
++        if (result != XR_SUCCESS) {
++            if (result == XR_EVENT_UNAVAILABLE && holding && Now() > held_since + kHoldMs) {
++                *event = held_event;
++                holding = false;
++                return XR_SUCCESS;
++            }
++            return result;
++        }
++        if (event->type != XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) return result;
++
++        const XrSessionState state = reinterpret_cast<const XrEventDataSessionStateChanged *>(event)->state;
++        const bool was_focused = focused;
++        focused = state == XR_SESSION_STATE_FOCUSED;
++        if (holding) {
++            holding = false;
++            if (focused) {
++                event->type = XR_TYPE_EVENT_DATA_BUFFER;
++                continue;
++            }
++            // The session goes on to another state: the game gets both events in order
++            queued_event = *event;
++            queued = true;
++            *event = held_event;
++            return XR_SUCCESS;
++        }
++        if (was_focused && state == XR_SESSION_STATE_VISIBLE && Enabled() && StalledRecently(Now())) {
++            held_event = *event;
++            held_since = Now();
++            holding = true;
++            event->type = XR_TYPE_EVENT_DATA_BUFFER;
++            continue;
++        }
++        return result;
++    }
++}
++
++void Reset() {
++    std::lock_guard<std::mutex> lock(event_mutex);
++    focused = holding = queued = false;
++    last_frame = last_stall = 0;
++}
++}  // namespace focus_hold
++
+ XRAPI_ATTR XrResult XRAPI_CALL LoaderXrGetInstanceProcAddr(XrInstance instance, const char *name,
+                                                            PFN_xrVoidFunction *function) XRLOADER_ABI_TRY {
+     if (nullptr == function) {
+@@ -810,7 +905,19 @@ XRAPI_ATTR XrResult XRAPI_CALL LoaderXrGetInstanceProcAddr(XrInstance instance,
+     }
+ 
+     // If the function is not supported by the loader, call down to the next layer.
+-    return loader_instance->GetInstanceProcAddr(name, function);
++    const XrResult result = loader_instance->GetInstanceProcAddr(name, function);
++    if (XR_SUCCEEDED(result) && *function != nullptr) {
++        if (strcmp(name, "xrPollEvent") == 0) {
++            focus_hold::next_poll_event = reinterpret_cast<PFN_xrPollEvent>(*function);
++            *function = reinterpret_cast<PFN_xrVoidFunction>(focus_hold::PollEvent);
++        } else if (strcmp(name, "xrEndFrame") == 0) {
++            focus_hold::next_end_frame = reinterpret_cast<PFN_xrEndFrame>(*function);
++            *function = reinterpret_cast<PFN_xrVoidFunction>(focus_hold::EndFrame);
++        } else if (strcmp(name, "xrCreateSession") == 0) {
++            focus_hold::Reset();
++        }
++    }
++    return result;
+ }
+ XRLOADER_ABI_CATCH_FALLBACK
+ 

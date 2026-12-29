@@ -3,6 +3,18 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
+## [0.5.4] – unreleased
+
+### Fixed
+- Beat Saber 1.47.0 paused at the start of songs. While a song loads, SteamVR briefly shows its
+  passthrough and takes the focus away, and 1.47.0 pauses on that. The OpenXR loader now holds such a
+  short focus loss back (`patches/openxr-loader/0002-hold-focus-loss-after-stall.patch`).
+- Foveated rendering made the whole image blurry on Beat Saber 1.44.2 and later. These versions copy the
+  finished image into the headset's image in one pass for both eyes, and SteamOS' foveation layer put its
+  density map on that copy as well (`patches/dxvk/0008-fdm-skip-two-eye-copy.patch`).
+- Beat Saber 1.47.0 switched the resolution at every song start, because it takes the Frame's Adreno for
+  a standalone headset's GPU. `launch` now reports the GPU as "Steam Frame".
+
 ## [0.5.3] – 2026-12-29
 
 ### Added
@@ -304,6 +316,7 @@ Steam, OpenXR on SteamVR and BSIPA mods.
   Harmony can patch.
 - Release packaging and GitHub workflow; the installer refuses other Proton builds.
 
+[0.5.4]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.4
 [0.5.3]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.3
 [0.5.2]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.2
 [0.5.1]: https://github.com/DaVarga/bs-arm64/releases/tag/v0.5.1

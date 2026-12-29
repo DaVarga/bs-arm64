@@ -47,6 +47,12 @@ class LaunchTests(Fixture):
         self.assertNotIn("FDM_DEBUG", env)
         self.assertNotIn("VK_INSTANCE_LAYERS", env)
 
+    def test_gpu_name_keeps_the_users_dxvk_config(self):
+        name = 'dxgi.customDeviceDesc = "Steam Frame"'
+        self.assertEqual(self.launch()[1]["env"]["DXVK_CONFIG"], name)
+        self.run_cli("launch", env=dict(self.env(), DXVK_CONFIG="dxvk.hud = fps"))
+        self.assertEqual(self.recorded()[-1]["env"]["DXVK_CONFIG"], name + ";dxvk.hud = fps")
+
     def test_without_mods_wine_builtin_winhttp(self):
         self.assertEqual(self.launch("--no-mods")[1]["env"]["WINEDLLOVERRIDES"], "winhttp=b")
 

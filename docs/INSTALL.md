@@ -151,6 +151,9 @@ It sets the usual Steam and Proton variables plus:
   Steam's `localconfig.vdf`): `FDM_DEBUG=enable` (keeps a preset you set, e.g. `FDM_DEBUG=enable,hi`)
   and `VK_INSTANCE_LAYERS=VK_LAYER_VALVE_rpo:VK_LAYER_VALVE_fdm_injection`. `--foveation` /
   `--no-foveation` override the switch.
+- `DXVK_CONFIG=dxgi.customDeviceDesc = "Steam Frame"`, followed by your own `DXVK_CONFIG` if set: the
+  GPU name the game sees. Beat Saber 1.47.0 applies a mobile preset to Adreno GPUs, which switches the
+  resolution at every song start.
 - `WINEDLLOVERRIDES=winhttp=n,b`: BSIPA's Doorstop, if present
 - `DISPLAY=:0` and `XDG_RUNTIME_DIR`, only if unset (e.g. started over SSH). Without a display, the
   player hangs silently right after start.

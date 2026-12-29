@@ -13,6 +13,9 @@ from .pins import BS_APP_ID
 DETACHED_LOG = Path("/tmp/bs-arm64.log")
 
 
+GPU_NAME_CONFIG = 'dxgi.customDeviceDesc = "Steam Frame"'
+
+
 def launch(instance: Instance, setup: Setup, *, mods: bool, foveation: bool | None, debug: bool,
            detach: bool, game_args: list[str]) -> None:
     """Run the game in the foreground (this process becomes it, so a launcher sees when it exits),
@@ -65,6 +68,9 @@ def launch_env(instance: Instance, setup: Setup, *, mods: bool, foveation: bool,
         # Without mods, always the builtin, so Doorstop never loads.
         "WINEDLLOVERRIDES": "winhttp=n,b" if mods else "winhttp=b",
     }
+    # Beat Saber 1.47.0 takes a Qualcomm Adreno for a standalone headset's GPU and applies its
+    # mobile graphics preset, which switches the resolution at every song start. Report another name.
+    env["DXVK_CONFIG"] = ";".join(filter(None, [GPU_NAME_CONFIG, os.environ.get("DXVK_CONFIG")]))
     # Valve's foveated rendering (fdm_injection), enabled as Steam does for "Foveated Rendering".
     # FDM_DEBUG=enable,hi (or lo, med) in the environment picks a stronger or weaker preset.
     if foveation:
