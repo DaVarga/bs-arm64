@@ -3,7 +3,7 @@
 All notable changes to bs-arm64. Each release lists the Proton versions it was tested with (see its
 release notes).
 
-## [0.5.4] – unreleased
+## [0.5.4] – 2026-12-30
 
 ### Fixed
 - Beat Saber 1.47.0 paused at the start of songs. While a song loads, SteamVR briefly shows its
@@ -14,6 +14,9 @@ release notes).
   density map on that copy as well (`patches/dxvk/0008-fdm-skip-two-eye-copy.patch`).
 - Beat Saber 1.47.0 switched the resolution at every song start, because it takes the Frame's Adreno for
   a standalone headset's GPU. `launch` now reports the GPU as "Steam Frame".
+
+Tested on the Frame with Proton 11.0-2c, 11.0-2e and 11.0-3: a whole level on 1.47.0 and on 1.44.1
+with mods, plus a play session with 1.47.0 on 11.0-3. Frame times on 1.44.1 match 0.5.3.
 
 ## [0.5.3] – 2026-12-29
 
